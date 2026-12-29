@@ -1,7 +1,7 @@
 # Déploiement : fonctionner PC éteint
 
-> État au 29 décembre 2026 : l'étape 2 est faite (projet Supabase « NLK Resell », tables installées). Les autres restent à
-> faire : elles créent des comptes et des ressources à votre nom et attendent votre accord. Le `Dockerfile` n'a pas pu être construit sur le PC (Docker absent) ; le workflow `tests.yml` le construira.
+> État au 29 décembre 2026 : les étapes 1 et 2 sont faites (code sur GitHub, projet Supabase « NLK Resell », tables installées). Les autres restent à
+> faire : elles créent des comptes et des ressources à votre nom et attendent votre accord. L'image Docker est construite avec succès par GitHub, mais n'a pas encore été démarrée.
 
 ## Option A, gratuite : Supabase + Render
 
@@ -13,8 +13,8 @@ Principe : Render héberge l'application ; Supabase garde les données et révei
    (pas « Transaction », port 6543 : le verrou du worker n'y fonctionne pas). Ajoutez `?sslmode=require` à la fin.
 3. **Render** : *New > Blueprint*, choisissez le dépôt. Renseignez :
    - `DATABASE_URL` : l'adresse ci-dessus
-   - `MASTER_KEY` : résultat de `python -m nlk.cli generate-key`, à conserver précieusement
-   - `TICK_TOKEN` et `SETUP_TOKEN` : deux longues valeurs aléatoires différentes
+   - `MASTER_KEY` : celle de `backend/.env`, à conserver précieusement
+   - `TICK_TOKEN` et `SETUP_TOKEN` : ceux de `backend/.env`
    - `PUBLIC_URL` : `https://votre-service.onrender.com`, sans barre finale
    - `EBAY_VERIFICATION_TOKEN` : vide pour l'instant
 4. Ouvrez l'adresse, créez votre compte avec `SETUP_TOKEN`. Les tables se créent toutes seules au démarrage.

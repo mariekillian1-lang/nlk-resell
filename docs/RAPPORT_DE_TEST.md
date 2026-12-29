@@ -31,6 +31,6 @@ Corrigés à cette occasion : liste du Radar qui débordait sur mobile, fichiers
 | Envoi Telegram et e-mail | Pas de bot ni de compte | Envois simulés |
 | Rédaction par Claude | Pas de clé | Aucune exécution |
 | Base Supabase | Projet créé, tables identiques à la base locale (empreintes comparées) | L'application ne s'y est pas encore connectée |
-| Render, réveil pg_cron, GitHub Actions | Comptes à créer | Formats des fichiers YAML validés, aucune exécution |
-| Image Docker et docker-compose | Docker absent du PC | Jamais construite |
+| Render, réveil pg_cron, sauvegarde GitHub | À configurer | Formats des fichiers YAML validés, aucune exécution |
+| Image Docker et docker-compose | Docker absent du PC | Image construite avec succès par GitHub ; jamais démarrée. docker-compose jamais lancé |
 | Rentabilité réelle | Aucune cote ni vente enregistrée | Aucune promesse possible |
