@@ -1,0 +1,27 @@
+# Sauvegarde quotidienne, chiffrée avec MASTER_KEY avant de quitter la machine. Conservée 30 jours.
+# Secrets du dépôt : DATABASE_URL et MASTER_KEY. Variable : SAUVEGARDE_ACTIVE = oui (sinon, lancement manuel seulement). Refuse de tourner si le dépôt est public : n'importe qui pourrait télécharger le fichier.
+name: Sauvegarde
+on:
+  schedule: [ { cron: "23 3 * * *" } ]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  sauvegarde:
+    if: vars.SAUVEGARDE_ACTIVE == 'oui' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: backend } }
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      MASTER_KEY: ${{ secrets.MASTER_KEY }}
+    steps:
+      - name: Refuser un dépôt public
+        working-directory: .
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true || { echo "::error::Dépôt public, sauvegarde refusée"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen --no-dev
+      - run: uv run --no-dev python -m nlk.cli backup sauvegarde.nlk
+      - uses: actions/upload-artifact@v4
+        with: { name: nlk, path: backend/sauvegarde.nlk, retention-days: 30, if-no-files-found: error }

@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "nlk", "runtimeExecutable": "backend/.venv/Scripts/python.exe", "runtimeArgs": ["-m", "uvicorn", "nlk.main:app", "--app-dir", "backend", "--port", "8000"], "port": 8000 },
+    { "name": "nlk-essai", "runtimeExecutable": "backend/.venv/Scripts/python.exe", "runtimeArgs": ["tools/ui_test_server.py"], "port": 8010 }
+  ]
+}

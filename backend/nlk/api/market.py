@@ -1,0 +1,293 @@
+"""Radar, opportunités, cotes et surveillances."""
+import hashlib
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from asyncpg import ForeignKeyViolationError
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field, field_validator
+
+from .. import approvals, engine, scoring
+from ..connectors.base import Found
+from ..connectors.registry import CONNECTORS
+from ..db import pool
+from ..finance import CostParams, estimate
+from ..security import audit
+from .deps import Admin, User
+
+r = APIRouter(prefix="/api", tags=["marché"])
+Money = Field(ge=0, le=100000, max_digits=12, decimal_places=2)
+Cond = Literal["neuf", "occasion", "inconnu"]
+
+
+@r.get("/radar")
+async def radar(u: User, q: str = "", source: str = "", max_price: Decimal | None = None,
+                offset: int = Query(0, ge=0)):
+    """Tout ce que le moteur voit passer. Les données eBay de plus de 6 h ne sont plus affichées (licence)."""
+    return await pool().fetch("""select l.id, l.title, l.url, l.image, l.price, l.shipping, l.currency, l.condition,
+            l.marketplace, l.connector, l.list_price, l.first_seen, l.verified_at, o.id opportunity_id, o.status,
+            o.net, o.score, o.confidence
+        from nlk.listings l left join nlk.opportunities o on o.listing_id = l.id
+        where l.active and ($1 = '' or l.title ilike '%' || $1 || '%') and ($2 = '' or l.connector = $2)
+          and ($3::numeric is null or l.price <= $3)
+          and (l.connector <> 'ebay' or l.verified_at > now() - interval '6 hours')
+        order by l.first_seen desc, l.id desc limit 60 offset $4""", q, source, max_price, offset)
+
+
+OPP = """select o.*, l.title, l.url, l.image, l.price, l.shipping, l.currency, l.condition, l.condition_label,
+    l.marketplace, l.connector, l.seller, l.seller_score, l.seller_reviews, l.competitors, l.brand, l.active, l.first_seen,
+    l.verified_at, r.label ref_label, r.category, r.brand ref_brand, r.model ref_model, c.label category_label
+    from nlk.opportunities o join nlk.listings l on l.id = o.listing_id left join nlk.refs r on r.id = o.ref_id
+    left join nlk.categories c on c.slug = r.category"""
+
+
+@r.get("/opportunities")
+async def opportunities(u: User, status: str = "en_attente", min_net: Decimal | None = None,
+                        max_price: Decimal | None = None, category: str = "", source: str = "", condition: str = "",
+                        min_score: int = 0, confidence: str = ""):
+    levels = scoring.LEVELS[scoring.LEVELS.index(confidence):] if confidence in scoring.LEVELS else scoring.LEVELS
+    return await pool().fetch(OPP + """ where ($1 = '' or o.status = $1) and ($2::numeric is null or o.net >= $2)
+        and ($3::numeric is null or l.price <= $3) and ($4 = '' or r.category = $4) and ($5 = '' or l.connector = $5)
+        and ($6 = '' or l.condition = $6) and o.score >= $7 and o.confidence = any($8)
+        order by o.score desc, o.net desc nulls last limit 200""", status, min_net, max_price, category, source,
+        condition, min_score, levels)
+
+
+@r.get("/opportunities/{oid}")
+async def opportunity(oid: int, u: User):
+    o = await pool().fetchrow(OPP + " where o.id = $1", oid)
+    if not o:
+        raise HTTPException(404, "Opportunité introuvable")
+    return {**o, "history": await pool().fetch(
+        "select at, price, shipping from nlk.listing_prices where listing_id = $1 order by at", o["listing_id"]),
+        "ref_prices": await pool().fetch("""select kind, price, source, observed_on from nlk.ref_prices
+            where ref_id = $1 order by observed_on desc limit 50""", o["ref_id"]),
+        "item_id": await pool().fetchval("select id from nlk.items where opportunity_id = $1", oid)}
+
+
+class Accept(BaseModel):
+    seen_cost: Decimal = Money
+    confirmed: bool = False
+
+
+@r.post("/opportunities/{oid}/accept")
+async def accept(oid: int, b: Accept, u: Admin):
+    return await approvals.accept(oid, u["id"], b.seen_cost, b.confirmed)
+
+
+class Refuse(BaseModel):
+    reason: str | None = Field(None, max_length=300)
+
+
+@r.post("/opportunities/{oid}/refuse")
+async def refuse(oid: int, b: Refuse, u: Admin):
+    await approvals.refuse(oid, u["id"], b.reason)
+    return {"ok": True}
+
+
+class Manual(BaseModel):
+    title: str = Field(min_length=3, max_length=300)
+    url: str = Field(pattern=r"^https?://\S+$", max_length=2000)
+    price: Decimal = Money
+    shipping: Decimal | None = Field(None, ge=0, le=10000)
+    condition: Cond = "inconnu"
+    marketplace: str = Field(min_length=2, max_length=60)
+
+
+@r.post("/listings")
+async def manual_listing(b: Manual, u: Admin):
+    """Annonce trouvée à la main (Leboncoin, Vinted, brocante...) : même analyse que les autres."""
+    ext = hashlib.sha256(b.url.split("#")[0].encode()).hexdigest()[:32]
+    async with pool().acquire() as c, c.transaction():
+        row, _ = await engine.upsert_listing(c, "manuel", Found(
+            external_id=ext, title=b.title, url=b.url, price=b.price, shipping=b.shipping, condition=b.condition,
+            marketplace=b.marketplace), None, None)
+        o = await engine.evaluate(c, row, await engine.load_context(c))
+    return {"listing_id": row["id"], "opportunity_id": o["id"] if o else None}
+
+
+class Calc(BaseModel):
+    resale: Decimal = Money
+    price: Decimal = Money
+    shipping: Decimal | None = Field(None, ge=0, le=10000)
+    other: Decimal = Field(Decimal(0), ge=0, le=10000)
+    category: str
+
+
+@r.post("/calculate")
+async def calculate(b: Calc, u: User):
+    fee = await pool().fetchval("select ebay_fee_pct from nlk.categories where slug = $1", b.category)
+    if fee is None:
+        raise HTTPException(422, "Catégorie inconnue")
+    s = await pool().fetchrow("select * from nlk.settings")
+    return estimate(b.resale, b.price, b.shipping, fee, CostParams.from_settings(s), b.other).dict()
+
+
+# --- Cotes -----------------------------------------------------------------
+
+def _words(v: list[str]) -> list[str]:
+    return [w.strip()[:80] for w in v if w.strip()][:20]
+
+
+class Ref(BaseModel):
+    label: str = Field(min_length=2, max_length=200)
+    brand: str | None = Field(None, max_length=80)
+    model: str | None = Field(None, max_length=80)
+    category: str
+    include: list[str]
+    exclude: list[str] = []
+    condition: Literal["neuf", "occasion", "tous"] = "tous"
+
+    _w = field_validator("include", "exclude")(_words)
+
+    @field_validator("include")
+    @classmethod
+    def _need(cls, v):
+        if not v or not any(len(w) >= 2 for w in v):
+            raise ValueError("Au moins un mot obligatoire est nécessaire")
+        return v
+
+
+class Price(BaseModel):
+    kind: Literal["vendu", "affiche"]
+    price: Decimal = Field(gt=0, le=100000, max_digits=12, decimal_places=2)
+    source: str = Field(min_length=2, max_length=200)
+    observed_on: date
+    days_to_sell: int | None = Field(None, ge=0, le=3650)
+
+    @field_validator("observed_on")
+    @classmethod
+    def _past(cls, v):
+        if v > date.today():
+            raise ValueError("La date est dans le futur")
+        return v
+
+
+@r.get("/refs")
+async def refs(u: User):
+    rows = await pool().fetch("select * from nlk.refs where not archived order by label")
+    by: dict[int, list] = {}
+    for p in await pool().fetch("select * from nlk.ref_prices order by observed_on desc, id desc"):
+        by.setdefault(p["ref_id"], []).append(p)
+    return [{**x, "prices": by.get(x["id"], []),
+             "valuation": scoring._val(scoring.valuate(by.get(x["id"], []), date.today()))} for x in rows]
+
+
+@r.post("/refs")
+async def add_ref(b: Ref, u: Admin):
+    try:
+        rid = await pool().fetchval("""insert into nlk.refs (label, brand, model, category, include, exclude, condition)
+            values ($1,$2,$3,$4,$5,$6,$7) returning id""", b.label, b.brand, b.model, b.category, b.include, b.exclude,
+            b.condition)
+    except ForeignKeyViolationError as e:
+        raise HTTPException(422, "Catégorie inconnue") from e
+    await audit(u["id"], "cote_creee", f"cote:{rid}")
+    await engine.reanalyse()
+    return {"id": rid}
+
+
+@r.put("/refs/{rid}")
+async def edit_ref(rid: int, b: Ref, u: Admin):
+    if (await pool().execute("""update nlk.refs set label=$2, brand=$3, model=$4, category=$5, include=$6, exclude=$7,
+            condition=$8 where id=$1""", rid, b.label, b.brand, b.model, b.category, b.include, b.exclude,
+            b.condition)) == "UPDATE 0":
+        raise HTTPException(404, "Cote introuvable")
+    await engine.reanalyse()
+    return {"ok": True}
+
+
+@r.delete("/refs/{rid}")
+async def archive_ref(rid: int, u: Admin):
+    await pool().execute("update nlk.refs set archived = true where id = $1", rid)
+    await audit(u["id"], "cote_archivee", f"cote:{rid}")
+    await engine.reanalyse()
+    return {"ok": True}
+
+
+@r.post("/refs/{rid}/prices")
+async def add_price(rid: int, b: Price, u: Admin):
+    try:
+        await pool().execute("""insert into nlk.ref_prices (ref_id, kind, price, source, observed_on, days_to_sell)
+            values ($1,$2,$3,$4,$5,$6)""", rid, b.kind, b.price, b.source, b.observed_on, b.days_to_sell)
+    except ForeignKeyViolationError as e:
+        raise HTTPException(404, "Cote introuvable") from e
+    await engine.reanalyse()
+    return {"ok": True}
+
+
+@r.delete("/ref-prices/{pid}")
+async def del_price(pid: int, u: Admin):
+    await pool().execute("delete from nlk.ref_prices where id = $1 and item_id is null", pid)
+    await engine.reanalyse()
+    return {"ok": True}
+
+
+# --- Surveillances ---------------------------------------------------------
+
+class Watch(BaseModel):
+    label: str = Field(min_length=2, max_length=200)
+    connector: str
+    query: str = Field("", max_length=200)
+    params: dict[str, str] = {}
+    max_price: Decimal | None = Field(None, gt=0, le=100000)
+    interval_s: int = Field(1800, ge=60, le=604800)
+    enabled: bool = True
+
+    @field_validator("params")
+    @classmethod
+    def _params(cls, v):
+        return {k: s.strip()[:500] for k, s in v.items() if k in ("shop", "url", "senders", "condition") and s.strip()}
+
+
+def _check_watch(b: Watch) -> None:
+    if b.connector not in CONNECTORS:
+        raise HTTPException(422, "Source inconnue")
+    if b.connector == "shopify" and not b.params.get("shop"):
+        raise HTTPException(422, "Indiquez le domaine de la boutique")
+    if b.connector == "ebay" and not b.query.strip():
+        raise HTTPException(422, "Indiquez des mots-clés")
+
+
+@r.get("/watches")
+async def watches(u: User):
+    return await pool().fetch("""select w.*, c.min_interval_s, x.status last_status, x.error last_error, x.found, x.fresh,
+            x.finished_at from nlk.watches w join nlk.connectors c on c.key = w.connector
+        left join lateral (select * from nlk.runs where watch_id = w.id order by id desc limit 1) x on true
+        order by w.label""")
+
+
+@r.post("/watches")
+async def add_watch(b: Watch, u: Admin):
+    _check_watch(b)
+    return {"id": await pool().fetchval("""insert into nlk.watches (label, connector, query, params, max_price,
+        interval_s, enabled) values ($1,$2,$3,$4,$5,$6,$7) returning id""", b.label, b.connector, b.query, b.params,
+        b.max_price, b.interval_s, b.enabled)}
+
+
+@r.put("/watches/{wid}")
+async def edit_watch(wid: int, b: Watch, u: Admin):
+    _check_watch(b)
+    await pool().execute("""update nlk.watches set label=$2, connector=$3, query=$4, params=$5, max_price=$6,
+        interval_s=$7, enabled=$8, next_run=now() where id=$1""", wid, b.label, b.connector, b.query, b.params,
+        b.max_price, b.interval_s, b.enabled)
+    return {"ok": True}
+
+
+@r.delete("/watches/{wid}")
+async def del_watch(wid: int, u: Admin):
+    await pool().execute("delete from nlk.watches where id = $1", wid)
+    return {"ok": True}
+
+
+@r.post("/watches/{wid}/run")
+async def run_now(wid: int, u: Admin):
+    w = await pool().fetchrow("""update nlk.watches set leased_until = now() + interval '5 minutes', last_run = now()
+        where id = $1 and coalesce(leased_until, '-infinity') < now()
+          and coalesce(last_run, '-infinity') < now() - interval '30 seconds' returning *""", wid)
+    if not w:
+        raise HTTPException(409, "Déjà lancée il y a moins de 30 secondes, ou en cours")
+    try:
+        return await engine.run_watch(w)
+    finally:
+        await pool().execute("update nlk.watches set leased_until = null where id = $1", wid)

@@ -1,0 +1,24 @@
+# Hébergement gratuit : un seul service (API + interface + worker intégré).
+# Il s'endort sans trafic : deploy/supabase_cron.sql le réveille.
+services:
+  - type: web
+    name: nlk-resell
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/live
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: MASTER_KEY
+        sync: false
+      - key: TICK_TOKEN
+        sync: false
+      - key: SETUP_TOKEN
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: EBAY_VERIFICATION_TOKEN  # facultatif, voir docs/CLES_API.md
+        sync: false
+      - key: EMBEDDED_WORKER
+        value: "true"

@@ -1,0 +1,38 @@
+[project]
+name = "nlk-resell-ai"
+version = "1.0.0"
+description = "NLK Resell AI - moteur d'achat-revente avec validation humaine"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "asyncpg>=0.30",
+  "httpx>=0.27",
+  "pydantic[email]>=2.8",
+  "pydantic-settings>=2.4",
+  "argon2-cffi>=23.1",
+  "cryptography>=43",
+  "defusedxml>=0.7",
+  "python-multipart>=0.0.9",
+  "tzdata>=2024.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.6"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "ASYNC"]
+ignore = ["B008", "E731", "E501", "E741", "ASYNC250", "ASYNC240"]

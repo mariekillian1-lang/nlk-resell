@@ -1,0 +1,7 @@
+{
+  "name": "nlk-postgres-local",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node start.mjs" },
+  "dependencies": { "embedded-postgres": "17.12.0-beta.19" }
+}

@@ -1,0 +1,386 @@
+"""Parcours complets sur un vrai PostgreSQL, avec une source simulée."""
+import asyncio
+from decimal import Decimal as D
+
+import pytest
+
+from nlk import db, engine, notify, worker
+from nlk.connectors import registry
+from nlk.connectors.base import Check, Connector, ConnectorError, Found
+
+from .conftest import PW, client
+
+
+class Fake(Connector):
+    key, label = "ebay", "Source simulée"
+    items: dict = {}
+    fail = None
+
+    async def search(self, query, params, max_price):
+        if Fake.fail:
+            raise ConnectorError(Fake.fail)
+        return list(Fake.items.values())
+
+    async def check(self, listing, params):
+        f = Fake.items.get(listing["external_id"])
+        return Check(True, f, "Vérifié") if f else Check(False, note="Annonce terminée")
+
+
+def found(i="1", price=15, title="Casque Gaming X200", **k):
+    return Found(external_id=i, title=title, url=f"https://ex.com/{i}", price=D(str(price)), marketplace="Test",
+                 **({"shipping": D(4), "condition": "occasion", "seller": "bob", "seller_score": D(99),
+                     "seller_reviews": 200} | k))
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    Fake.items, Fake.fail = {}, None
+    monkeypatch.setitem(registry.CONNECTORS, "ebay", Fake)
+    return Fake
+
+
+async def setup_ref(api, prices=(58, 60, 60, 61, 62), **k):
+    from datetime import date
+    r = await api.post("/api/refs", json={"label": "Casque X200", "brand": "Gaming", "model": "X200",
+                                          "category": "accessoires", "include": ["casque", "x200"]} | k)
+    rid = r.json()["id"]
+    for p in prices:
+        r = await api.post(f"/api/refs/{rid}/prices", json={"kind": "vendu", "price": p, "source": "relevé manuel",
+                                                            "observed_on": str(date.today())})
+        assert r.status_code == 200, r.text
+    return rid
+
+
+async def setup_watch(api):
+    r = await api.post("/api/watches", json={"label": "Casques", "connector": "ebay", "query": "casque x200"})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+async def pending(api):
+    return (await api.get("/api/opportunities")).json()
+
+
+async def test_full_cycle(api, fake, clean):
+    await setup_ref(api)
+    await setup_watch(api)
+    fake.items = {"1": found(), "2": found("2", 14, "Casque Gaming X200 HS"), "3": found("3", 10, "Souris")}
+    out = await worker.tick()
+    assert out["recherches"] == 1 and out["alertes"] == 1
+    opps = await pending(api)
+    assert [o["title"] for o in opps] == ["Casque Gaming X200"]
+    o = opps[0]
+    assert o["cost"] == 19 and o["net"] > 20
+    assert len((await api.get("/api/radar")).json()) == 3  # rien n'est caché dans le radar
+
+    r = await api.post(f"/api/opportunities/{o['id']}/accept", json={"seen_cost": 19})
+    assert r.status_code == 200, r.text
+    iid = r.json()["item_id"]
+    d = (await api.get("/api/dashboard")).json()
+    assert d["budget"] == {"cash": 100, "committed": 19, "reserve": 20, "available": 61}
+
+    # Achat réel un peu plus cher que prévu
+    assert (await api.patch(f"/api/items/{iid}", json={"to": "commande"})).status_code == 409  # prix payé manquant
+    r = await api.patch(f"/api/items/{iid}", json={"to": "commande", "paid_price": 15, "paid_shipping": 5})
+    assert r.status_code == 200, r.text
+    assert (await api.get("/api/dashboard")).json()["budget"]["cash"] == 80
+    assert (await api.patch(f"/api/items/{iid}", json={"to": "vendu"})).status_code == 409  # étape sautée
+    for to in ("recu", "a_photographier", "pret", "en_vente"):
+        assert (await api.patch(f"/api/items/{iid}", json={"to": to, "received_state": "Très bon état"})).status_code == 200
+    r = await api.patch(f"/api/items/{iid}", json={"to": "vendu", "sale_platform": "eBay", "sale_price": 60,
+                                                   "sale_shipping": 6})
+    i = r.json()
+    # CA 66 ; frais (66x7,85 %+0,35)x1,2 = 6,64 ; envoi 6 ; emballage 1 ; cotisations 8,18 ; achat 20
+    assert i["sale_fees"] == 6.64 and i["social_charges"] == 8.18 and i["real_net"] == 24.18
+    d = (await api.get("/api/dashboard")).json()
+    assert d["budget"]["cash"] == 124.18 and d["realised"] == 24.18 and d["sold"] == 1 and d["locked"] == 0
+    refs = (await api.get("/api/refs")).json()
+    assert refs[0]["valuation"]["sold"] == 6  # ma vente alimente la cote
+
+    # Correction du prix puis annulation de la vente : contre-passations, rien n'est effacé
+    await api.patch(f"/api/items/{iid}", json={"sale_price": 50, "sale_fees": None, "social_charges": None})
+    r = await api.patch(f"/api/items/{iid}", json={"to": "en_vente"})
+    assert r.json()["real_net"] is None
+    assert (await api.get("/api/dashboard")).json()["budget"]["cash"] == 80
+    assert (await api.get("/api/refs")).json()[0]["valuation"]["sold"] == 5
+
+
+async def test_no_double_purchase(api, fake):
+    await setup_ref(api)
+    await setup_watch(api)
+    fake.items = {"1": found()}
+    await worker.tick()
+    oid = (await pending(api))[0]["id"]
+    rs = await asyncio.gather(*[api.post(f"/api/opportunities/{oid}/accept", json={"seen_cost": 19}) for _ in range(4)])
+    assert sorted(r.status_code for r in rs) == [200, 409, 409, 409]
+    assert len((await api.get("/api/items")).json()) == 1
+    await worker.tick()
+    assert (await api.get(f"/api/opportunities/{oid}")).json()["status"] == "acceptee"  # jamais rouverte
+
+
+async def test_budget_cannot_be_overspent_concurrently(api, fake):
+    await setup_ref(api, prices=(120, 120, 121, 122))
+    await setup_watch(api)
+    fake.items = {str(n): found(str(n), 40) for n in range(3)}  # 44 € chacun pour 80 € disponibles
+    await worker.tick()
+    ids = [o["id"] for o in await pending(api)]
+    assert len(ids) == 3
+    rs = await asyncio.gather(*[api.post(f"/api/opportunities/{i}/accept", json={"seen_cost": 44}) for i in ids])
+    assert sorted(r.status_code for r in rs) == [200, 409, 409]
+    assert await pending(api) == []  # 36 € restants : les autres ne sont plus proposées
+
+
+async def test_price_change_and_expiry_block(api, fake):
+    await setup_ref(api)
+    await setup_watch(api)
+    fake.items = {"1": found()}
+    await worker.tick()
+    oid = (await pending(api))[0]["id"]
+    fake.items = {"1": found(price=18)}
+    r = await api.post(f"/api/opportunities/{oid}/accept", json={"seen_cost": 19})
+    assert r.status_code == 409 and r.json()["code"] == "prix_change"
+    o = (await api.get(f"/api/opportunities/{oid}")).json()
+    assert o["cost"] == 22 and len(o["history"]) == 2
+    fake.items = {}
+    r = await api.post(f"/api/opportunities/{oid}/accept", json={"seen_cost": 22})
+    assert r.json()["code"] == "expiree"
+    assert (await api.get("/api/items")).json() == []
+
+
+async def test_manual_listing_needs_confirmation(api):
+    await setup_ref(api)
+    r = await api.post("/api/listings", json={"title": "Casque X200 noir", "url": "https://www.leboncoin.fr/ad/1",
+                                              "price": 15, "shipping": 4, "condition": "occasion", "marketplace": "Leboncoin"})
+    oid = r.json()["opportunity_id"]
+    r = await api.post(f"/api/opportunities/{oid}/accept", json={"seen_cost": 19})
+    assert r.json()["code"] == "a_confirmer"
+    r = await api.post(f"/api/opportunities/{oid}/accept", json={"seen_cost": 19, "confirmed": True})
+    assert r.status_code == 200, r.text
+
+
+async def test_unqualified_cannot_be_accepted(api, fake):
+    await setup_ref(api, prices=(60,))
+    await setup_watch(api)
+    fake.items = {"1": found()}
+    await worker.tick()
+    assert await pending(api) == []
+    o = (await api.get("/api/opportunities?status=detectee")).json()[0]
+    assert o["confidence"] == "insuffisant"
+    r = await api.post(f"/api/opportunities/{o['id']}/accept", json={"seen_cost": 19})
+    assert r.json()["code"] == "non_qualifiee"
+
+
+async def test_refused_stays_refused(api, fake):
+    await setup_ref(api)
+    await setup_watch(api)
+    fake.items = {"1": found()}
+    await worker.tick()
+    oid = (await pending(api))[0]["id"]
+    assert (await api.post(f"/api/opportunities/{oid}/refuse", json={})).status_code == 200
+    fake.items = {"1": found(price=12)}
+    await engine.pool().execute("update nlk.watches set next_run = now()")
+    await worker.tick()
+    assert await pending(api) == []
+
+
+async def test_alerts_grouped_retried_and_not_repeated(api, fake, clean, monkeypatch):
+    await setup_ref(api)
+    await setup_watch(api)
+    await api.put("/api/secrets", json={"values": {"telegram_token": "123:SECRET", "telegram_chat_id": "42"}})
+    fake.items = {str(n): found(str(n), 15) for n in range(4)}
+    sent, broken = [], True
+
+    async def tg(sec, title, body, url):
+        if broken:
+            raise OSError("https://api.telegram.org/bot123:SECRET/x")
+        sent.append(title)
+    monkeypatch.setattr(notify, "send_telegram", tg)
+    await worker.tick()
+    d = await clean.fetchrow("select * from nlk.deliveries")
+    assert d["status"] == "a_envoyer" and "SECRET" not in d["error"]
+    broken = False
+    await clean.execute("update nlk.deliveries set next_try = now()")
+    await worker.tick()
+    await worker.tick()
+    assert sent == ["4 OPPORTUNITÉS : Casque X200"]
+
+
+async def test_hourly_cap(api, fake, clean):
+    await setup_ref(api)
+    await setup_watch(api)
+    await clean.execute("update nlk.settings set max_alerts_per_hour = 1")
+    await clean.execute("insert into nlk.notifications (kind, title, body) values ('groupe','x','y')")
+    fake.items = {"1": found()}
+    assert (await worker.tick())["alertes"] == 0
+    assert await clean.fetchval("select alerted_at from nlk.opportunities") is None  # reportée, pas perdue
+
+
+async def test_outage_and_recovery(api, fake, clean):
+    await setup_watch(api)
+    fake.fail = "Source en panne"
+    for _ in range(4):
+        await clean.execute("update nlk.watches set next_run = now()")
+        await worker.tick()
+    assert await clean.fetchval("select count(*) from nlk.notifications where kind='panne'") == 1
+    assert await clean.fetchval("select next_run > now() + interval '1 hour' from nlk.watches")  # on espace les essais
+    fake.fail = None
+    await clean.execute("update nlk.watches set next_run = now()")
+    await worker.tick()
+    assert await clean.fetchval("select count(*) from nlk.notifications where kind='retablissement'") == 1
+
+
+async def test_crash_recovery(api, fake, clean):
+    wid = await setup_watch(api)
+    await clean.execute("update nlk.watches set leased_until = now() + interval '1 hour', next_run = now() + interval '1 hour'")
+    await clean.execute("insert into nlk.runs (job, watch_id, started_at) values ('recherche', $1, now() - interval '9 minutes')", wid)
+    out = await worker.tick()
+    assert out["reprises"] == 1 and out["recherches"] == 1
+
+
+async def test_only_one_worker_at_a_time(api, fake, clean):
+    a, b = await asyncio.gather(worker.tick(), worker.tick())
+    assert ("skipped" in a) != ("skipped" in b)
+
+
+async def test_quota(api, fake, clean):
+    await setup_watch(api)
+    await clean.execute("update nlk.connectors set daily_quota = 3")
+    res = await asyncio.gather(*[engine.consume("ebay") for _ in range(6)], return_exceptions=True)
+    assert sum(r is None for r in res) == 3
+
+
+async def test_cancel_refund_and_cash_guard(api):
+    r = await api.post("/api/items", json={"title": "Perceuse", "category": "outillage", "source": "Brocante", "paid_price": 30})
+    iid = r.json()["id"]
+    assert (await api.patch(f"/api/items/{iid}", json={"to": "annule", "refund": 31})).status_code == 409
+    assert (await api.patch(f"/api/items/{iid}", json={"to": "annule", "refund": 25})).status_code == 200
+    assert (await api.get("/api/dashboard")).json()["budget"]["cash"] == 95
+    r = await api.post("/api/items", json={"title": "Trop cher", "category": "outillage", "source": "X1", "paid_price": 500})
+    assert r.status_code == 409 and len((await api.get("/api/items")).json()) == 1
+    assert (await api.post("/api/ledger", json={"kind": "retrait", "amount": 200, "note": "test"})).status_code == 409
+
+
+async def test_ledger_is_append_only(api, clean):
+    for q in ("update nlk.ledger set amount = 1", "delete from nlk.ledger", "delete from nlk.audit"):
+        with pytest.raises(Exception, match="ajout seul"):
+            await clean.execute(q)
+
+
+async def test_auth(api, clean):
+    async with client() as anon:
+        for p in ("dashboard", "opportunities", "items", "settings", "platforms", "admin", "ledger", "radar", "photos/1"):
+            assert (await anon.get(f"/api/{p}")).status_code == 401, p
+        bad = {"email": "admin@example.com", "password": "faux"}
+        r = await anon.post("/api/auth/setup", json=bad | {"password": PW, "token": "jeton-test"})
+        assert r.status_code == 409  # un seul premier compte
+        assert (await anon.post("/api/auth/login", json=bad | {"password": PW})).status_code == 200
+        c = anon.cookies.jar.__iter__().__next__()
+        assert c.has_nonstandard_attr("HttpOnly")
+        for _ in range(8):
+            await anon.post("/api/auth/login", json=bad)
+        assert (await anon.post("/api/auth/login", json=bad | {"password": PW})).status_code == 429
+
+
+async def test_csrf_and_roles(api, clean):
+    r = await api.post("/api/ledger", json={"kind": "apport", "amount": 5, "note": "x1"}, headers={"X-NLK": ""})
+    assert r.status_code == 403
+    await clean.execute("update nlk.users set role = 'lecteur'")
+    assert (await api.get("/api/dashboard")).status_code == 200
+    assert (await api.post("/api/ledger", json={"kind": "apport", "amount": 5, "note": "x1"})).status_code == 403
+    assert (await api.post("/api/opportunities/1/accept", json={"seen_cost": 1})).status_code == 403
+
+
+async def test_secrets_encrypted_and_write_only(api, clean):
+    await api.put("/api/secrets", json={"values": {"ebay_client_secret": "TRES-SECRET"}})
+    raw = await clean.fetchval("select ciphertext from nlk.secrets")
+    assert b"TRES-SECRET" not in raw
+    for p in ("platforms", "notifications", "admin", "settings"):
+        assert "TRES-SECRET" not in (await api.get(f"/api/{p}")).text
+    assert (await api.put("/api/secrets", json={"values": {"inconnu": "x"}})).status_code == 422
+
+
+async def test_injection_and_validation(api, fake):
+    for q in ("' or 1=1 --", "%'; drop table nlk.users; --"):
+        assert (await api.get("/api/radar", params={"q": q})).json() == []
+    r = await api.post("/api/listings", json={"title": "abc", "url": "javascript:alert(1)", "price": 1, "marketplace": "xx"})
+    assert r.status_code == 422
+    assert (await api.post("/api/refs", json={"label": "ab", "category": "nope", "include": ["xx"]})).status_code == 422
+
+
+async def test_drafts_and_photos(api):
+    iid = (await api.post("/api/items", json={"title": "Perceuse Bosch", "category": "outillage", "source": "Brocante",
+                                              "paid_price": 20})).json()["id"]
+    d = (await api.post(f"/api/items/{iid}/draft", json={"platform": "ebay"})).json()
+    assert "Photos de l'objet réel" in d["missing"] and len(d["title"]) <= 80
+    assert (await api.post(f"/api/items/{iid}/draft", json={"platform": "vinted"})).status_code == 422
+    assert (await api.post(f"/api/items/{iid}/photos", files={"file": ("a.jpg", b"<svg onload=x>")})).status_code == 422
+    pid = (await api.post(f"/api/items/{iid}/photos", files={"file": ("a.jpg", b"\xff\xd8\xff\xe0data")})).json()["id"]
+    r = await api.get(f"/api/photos/{pid}")
+    assert r.headers["content-type"] == "image/jpeg" and r.headers["x-content-type-options"] == "nosniff"
+
+
+async def test_status_is_honest(api, fake):
+    async with client() as anon:
+        assert (await anon.get("/api/health")).status_code == 503  # jamais « en ligne » sans preuve
+        assert (await anon.post("/api/tick")).status_code == 403
+        assert (await anon.post("/api/tick", headers={"Authorization": "Bearer tick-test"})).status_code == 200
+        assert (await anon.get("/api/health")).json() == {"status": "actif"}
+    p = {x["key"]: x["status"] for x in (await api.get("/api/platforms")).json()}
+    assert p["shopify"] == "a_configurer" and p["vinted"] == "manuel"  # jamais testée = pas « connectée »
+    assert "connecte" not in p.values()
+
+
+async def test_ebay_account_deletion(api, fake, clean):
+    import hashlib
+    await setup_watch(api)
+    fake.items = {"1": found()}
+    await worker.tick()
+    async with client() as anon:
+        r = await anon.get("/api/ebay/account-deletion?challenge_code=abc")
+        want = hashlib.sha256(("abc" + "v" * 40 + "http://test/api/ebay/account-deletion").encode()).hexdigest()
+        assert r.json()["challengeResponse"] == want
+        await anon.post("/api/ebay/account-deletion", json={"notification": {"data": {"username": "bob"}}})
+    assert await clean.fetchval("select seller from nlk.listings") is None
+
+
+async def test_backup_restores_everything(api, clean, tmp_path):
+    from cryptography.fernet import InvalidToken
+    from nlk.backup import SKIPPED, TABLES, backup, restore
+    known = {r["tablename"] for r in await clean.fetch("select tablename from pg_tables where schemaname = 'nlk'")}
+    assert known == set(TABLES) | set(SKIPPED), "une table manque à la sauvegarde"
+    iid = (await api.post("/api/items", json={"title": "Perceuse « Bosch », 18V", "category": "outillage",
+                                              "source": "Brocante", "paid_price": 20})).json()["id"]
+    await api.post(f"/api/items/{iid}/photos", files={"file": ("a.jpg", b"\xff\xd8\xff\xe0data")})
+    await api.put("/api/secrets", json={"values": {"ebay_client_secret": "TRES-SECRET"}})
+
+    async def snapshot():
+        return {t: sorted(map(str, await clean.fetch(f"select * from nlk.{t}"))) for t in TABLES}
+    before, f = await snapshot(), tmp_path / "s.nlk"
+    await backup(f)
+    assert b"Perceuse" not in f.read_bytes()
+    with pytest.raises(RuntimeError):
+        await restore(f)  # jamais par-dessus une base utilisée
+    await clean.execute("drop schema nlk cascade")
+    await db.migrate()
+    await restore(f)
+    assert await snapshot() == before
+    async with client() as c:
+        assert (await c.post("/api/auth/login", json={"email": "admin@example.com", "password": PW})).status_code == 200
+        r = await c.post("/api/items", json={"title": "Autre objet", "category": "outillage", "source": "Brocante", "paid_price": 5})
+        assert r.status_code == 200 and r.json()["id"] > iid
+    f.write_bytes(f.read_bytes()[:-9] + b"xxxxxxxx=")
+    await clean.execute("delete from nlk.users")
+    with pytest.raises(InvalidToken):
+        await restore(f)
+
+
+def test_ui_serves_next_files(tmp_path):
+    from starlette.testclient import TestClient
+    from nlk.main import Ui
+    (tmp_path / "radar" / "__next.radar").mkdir(parents=True)
+    (tmp_path / "radar" / "__next.radar" / "__PAGE__.txt").write_text("ok")
+    (tmp_path / "404.html").write_text("absent")
+    c = TestClient(Ui(directory=tmp_path, html=True))
+    assert c.get("/radar/__next.radar.__PAGE__.txt").text == "ok"
+    assert c.get("/radar/__next.autre.__PAGE__.txt").status_code == 404
+    assert c.get("/..%2f..%2fsecret.__PAGE__.txt").status_code == 404

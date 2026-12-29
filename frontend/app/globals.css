@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #121314;
+  --color-panel: #1a1c1e;
+  --color-raise: #24272a;
+  --color-line: #31353a;
+  --color-text: #eceae6;
+  --color-mute: #a3a8ae;
+  --color-amber: #f28c38;
+  --color-gain: #4cc38a;
+  --color-loss: #f07a70;
+  --font-sans: var(--font-ui), system-ui, sans-serif;
+}
+
+:root { color-scheme: dark; }
+body { background: var(--color-ink); color: var(--color-text); }
+:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
+::selection { background: var(--color-amber); color: var(--color-ink); }
+dialog::backdrop { background: rgb(0 0 0 / 0.65); }
+
+@layer components {
+  .panel { @apply rounded-xl border border-line bg-panel; }
+  .field { @apply w-full rounded-lg border border-line bg-ink px-3 py-2 text-base text-text placeholder:text-mute/60 sm:text-sm; }
+  .btn { @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border border-line bg-raise px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors hover:border-mute disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-main { @apply border-amber bg-amber text-ink hover:border-amber hover:bg-[#ffa257]; }
+  .btn-bad { @apply hover:border-loss hover:text-loss; }
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+.rise { animation: rise 0.25s ease-out; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
