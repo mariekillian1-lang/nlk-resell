@@ -10,12 +10,12 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: PGPASSWORD  # mot de passe de la base, séparé de l'adresse
+        sync: false
       - key: MASTER_KEY
-        sync: false
-      - key: TICK_TOKEN
-        sync: false
+        generateValue: true
       - key: SETUP_TOKEN
-        sync: false
+        generateValue: true
       - key: PUBLIC_URL
         sync: false
       - key: EBAY_VERIFICATION_TOKEN  # facultatif, voir docs/CLES_API.md

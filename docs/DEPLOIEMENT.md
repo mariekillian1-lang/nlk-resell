@@ -12,14 +12,14 @@ Principe : Render héberge l'application ; Supabase garde les données et révei
    *Database > Settings > Reset database password*, et conservez le mot de passe. Dans *Connect*, copiez l'adresse **Session pooler, port 5432**
    (pas « Transaction », port 6543 : le verrou du worker n'y fonctionne pas). Ajoutez `?sslmode=require` à la fin.
 3. **Render** : *New > Blueprint*, choisissez le dépôt. Renseignez :
-   - `DATABASE_URL` : l'adresse ci-dessus
-   - `MASTER_KEY` : celle de `backend/.env`, à conserver précieusement
-   - `TICK_TOKEN` et `SETUP_TOKEN` : ceux de `backend/.env`
+   - `DATABASE_URL` : l'adresse ci-dessus, **sans** mot de passe (`postgresql://postgres.REF@HOTE:5432/postgres?sslmode=require`)
+   - `PGPASSWORD` : le mot de passe de la base
    - `PUBLIC_URL` : `https://votre-service.onrender.com`, sans barre finale
+   - `MASTER_KEY` et `SETUP_TOKEN` : générés par Render. **Copiez `MASTER_KEY` dans un gestionnaire de mots de passe.**
    - `EBAY_VERIFICATION_TOKEN` : vide pour l'instant
 4. Ouvrez l'adresse, créez votre compte avec `SETUP_TOKEN`. Les tables se créent toutes seules au démarrage.
-5. **Réveil** : dans Supabase > *SQL Editor*, exécutez `deploy/supabase_cron.sql` après y avoir mis votre adresse et le
-   `TICK_TOKEN`. Vérifiez ensuite avec la requête de contrôle en bas du fichier : `status_code` = 200.
+5. **Réveil** : `deploy/supabase_cron.sql`, exécuté dans Supabase avec l'adresse du service. La requête de contrôle en bas
+   du fichier doit montrer `status_code` = 200.
 6. **Sauvegarde** :
    - *Dépôt public* : depuis votre PC, une fois par semaine, dans `backend`, avec dans `.env` la `DATABASE_URL` de Supabase et la
      `MASTER_KEY` de Render : `.venv\Scripts\python.exe -m nlk.cli backup C:\chemin\nlk.nlk`. Gardez le fichier hors du dépôt.

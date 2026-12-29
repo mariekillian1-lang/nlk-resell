@@ -1,6 +1,6 @@
 # Rapport de test, 29 décembre 2026
 
-## Résultat : 76 tests automatiques sur 76 réussis
+## Résultat : 77 tests automatiques sur 77 réussis
 Exécutés sur un vrai PostgreSQL 17 (`python -m pytest -q`). Analyse statique (ruff, TypeScript) sans erreur.
 
 | Sujet | Vérifié |

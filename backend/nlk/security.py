@@ -1,4 +1,5 @@
 """Mots de passe, sessions et chiffrement des secrets."""
+import base64
 import hashlib
 import secrets as pysecrets
 from datetime import UTC, datetime, timedelta
@@ -63,7 +64,14 @@ async def record_failure(buckets: list[str]) -> None:
 def fernet() -> Fernet:
     if not config().master_key:
         raise RuntimeError("MASTER_KEY absente : impossible de chiffrer les clés (python -m nlk.cli generate-key)")
-    return Fernet(config().master_key.encode())
+    key = config().master_key
+    try:
+        return Fernet(key.encode())
+    except ValueError:
+        # Secret aléatoire produit par l'hébergeur : pas au format Fernet, on en dérive une clé.
+        if len(key) < 32:
+            raise RuntimeError("MASTER_KEY trop courte : 32 caractères aléatoires au minimum") from None
+        return Fernet(base64.urlsafe_b64encode(hashlib.sha256(key.encode()).digest()))
 
 
 async def set_secret(name: str, value: str | None) -> None:

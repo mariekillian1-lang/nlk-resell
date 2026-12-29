@@ -225,3 +225,19 @@ def test_unknown_seller_is_not_very_reliable():
 def test_texts_use_french_decimals():
     a = run(listing(price=D("22.50")), sold(60, 60, 60, 60))
     assert "22,50 €" in a.explanation and "12,4 %" in " ".join(a.hypotheses)
+
+
+def test_master_key_formats(monkeypatch):
+    from cryptography.fernet import Fernet
+    from nlk import security
+    from nlk.config import config
+    native = Fernet.generate_key().decode()
+    for key in (native, "a+/b" * 10 + "abc=", "x" * 32):
+        monkeypatch.setattr(config(), "master_key", key)
+        assert security.fernet().decrypt(security.fernet().encrypt(b"ok")) == b"ok"
+    monkeypatch.setattr(config(), "master_key", native)
+    assert Fernet(native.encode()).decrypt(security.fernet().encrypt(b"ok")) == b"ok"  # clés existantes inchangées
+    for bad in ("", "motdepasse"):
+        monkeypatch.setattr(config(), "master_key", bad)
+        with pytest.raises(RuntimeError):
+            security.fernet()

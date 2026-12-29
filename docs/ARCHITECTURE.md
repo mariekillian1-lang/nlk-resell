@@ -3,7 +3,7 @@
 ```
 Navigateur ─ Next.js (statique) ─┐
 Telegram / e-mail  <── worker ───┼─ FastAPI ─ PostgreSQL, schéma privé « nlk »
-pg_cron ──> POST /api/tick ──────┘        └─ connecteurs : eBay, Shopify, RSS, e-mail
+pg_cron ──> GET /api/live ───────┘        └─ connecteurs : eBay, Shopify, RSS, e-mail
 ```
 
 | Module (`backend/nlk`) | Rôle |
