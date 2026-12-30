@@ -1,7 +1,7 @@
 "use client";
 import { X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { CONF } from "@/lib/format";
+import { CONF, eur, num } from "@/lib/format";
 
 export function Page({ title, intro, action, children }: { title: string; intro?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
@@ -124,4 +124,19 @@ export function Thumb({ src, className = "size-16" }: { src: string | null; clas
   return src && !bad
     ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} className={`${className} shrink-0 rounded-lg bg-white object-contain`} />
     : <div className={`${className} grid shrink-0 place-items-center rounded-lg bg-raise p-1 text-center text-[11px] leading-tight text-mute`}>Sans photo</div>;
+}
+
+/** Plusieurs prix saisis l'un après l'autre : Entrée, « Ajouter », ou simplement quitter le champ. */
+export function PriceList({ value, onChange, label, hint }: { value: number[]; onChange: (v: number[]) => void; label: string; hint?: string }) {
+  const [txt, setTxt] = useState(""), [bad, setBad] = useState(false);
+  const add = () => { const n = num(txt); if (n == null || n <= 0) { setBad(!!txt.trim()); return; } onChange([...value, n]); setTxt(""); setBad(false); };
+  return (
+    <div>
+      <Field label={label} hint={hint}><span className="flex gap-2">
+        <input className="field" inputMode="decimal" enterKeyHint="done" placeholder="Exemple : 38" value={txt} aria-invalid={bad} onChange={(e) => { setTxt(e.target.value); setBad(false); }} onBlur={add} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+        <button type="button" className="btn" onClick={add}>Ajouter</button></span></Field>
+      {bad && <p role="alert" className="mt-1 text-xs text-loss">Un seul prix à la fois, par exemple 38 ou 38,50</p>}
+      {!!value.length && <ul className="mt-2 flex flex-wrap gap-2">{value.map((p, i) => <li key={i}><button type="button" aria-label={`Retirer ${eur(p)}`} className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-raise px-3 text-sm hover:border-loss" onClick={() => onChange(value.filter((_, j) => j !== i))}>{eur(p)}<X size={13} className="text-mute" /></button></li>)}</ul>}
+    </div>
+  );
 }

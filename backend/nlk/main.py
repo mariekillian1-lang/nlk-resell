@@ -52,6 +52,8 @@ async def headers(req: Request, call_next):
         res.headers["Strict-Transport-Security"] = "max-age=31536000"
     if req.url.path.startswith("/api/"):
         res.headers.setdefault("Cache-Control", "no-store")
+    elif req.url.path.startswith("/_next/static/") and res.status_code == 200:  # noms de fichiers uniques à chaque version
+        res.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return res
 
 

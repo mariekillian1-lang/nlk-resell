@@ -1,48 +1,41 @@
 "use client";
+import { Check, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { Bars, Line } from "@/components/charts";
-import { Confidence, Load, Page, Panel, Score, Stat, Thumb } from "@/components/ui";
+import { Confidence, Load, Page, Panel, Stat, Thumb } from "@/components/ui";
 import { useData } from "@/lib/api";
 import { eur } from "@/lib/format";
 import type { Dash } from "@/lib/types";
 
-export default function Dashboard() {
+export default function Home() {
   const { data: d, error } = useData<Dash>("/dashboard", 60000);
+  const steps: [boolean, string, string, string][] = d ? [
+    [d.setup.prices, "Vérifier un premier objet", "Entrez son prix et quelques ventes conclues, puis gardez-le.", "/analyse/"],
+    [d.setup.watches, "Lancer une recherche automatique", "L'application surveille les annonces à votre place.", "/radar/"],
+    [d.setup.alerts, "Recevoir les alertes sur votre téléphone", "Gratuit, avec Telegram.", "/notifications/"],
+  ] : [], left = steps.filter(([ok]) => !ok).length;
   return (
-    <Page title="Tableau de bord" intro="Tous les chiffres viennent de votre livre de caisse et de vos opérations enregistrées.">
+    <Page title="Accueil">
       <Load error={error} ready={!!d}>{d && <>
-        <section className="panel grid gap-6 p-5 lg:grid-cols-[1.1fr_2fr] lg:p-6">
-          <div>
-            <p className="text-sm text-mute">Capital disponible pour acheter</p>
-            <p className="mt-1 text-5xl font-semibold tracking-tight">{eur(Math.max(0, d.budget.available))}</p>
-            <p className="mt-2 text-sm text-mute">{eur(d.budget.cash)} en caisse, moins {eur(d.budget.reserve)} de réserve{d.budget.committed > 0 && ` et ${eur(d.budget.committed)} d'achats validés`}.</p>
-            {d.pending > 0 ? <Link href="/validation/" className="btn btn-main mt-4">{d.pending} achat{d.pending > 1 ? "s" : ""} à valider</Link> : <Link href="/radar/" className="btn mt-4">Ouvrir le radar</Link>}
-          </div>
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-3">
-            <Stat label="Bénéfices réalisés" value={eur(d.realised)} tone={d.realised < 0 ? "loss" : d.realised > 0 ? "gain" : undefined} sub="nets, après tous les frais" />
-            <Stat label="Bénéfices estimés" value={eur(d.expected)} sub="sur les objets non vendus" />
-            <Stat label="Dépenses" value={eur(d.spent)} sub="achats, frais et charges" />
-            <Stat label="Capital investi" value={eur(d.invested)} sub="depuis le début" />
-            <Stat label="Capital immobilisé" value={eur(d.locked)} sub={`${d.in_stock} en stock`} />
-            <Stat label="Chiffre d'affaires" value={eur(d.revenue)} sub="à ne pas confondre avec le bénéfice" />
-            <Stat label="Produits achetés" value={d.bought} /><Stat label="Produits vendus" value={d.sold} />
-            <Stat label="Opportunités détectées" value={d.detected} sub={`${d.pending} en attente`} />
-          </dl>
+        <section className="panel flex flex-wrap items-end justify-between gap-5 p-5 lg:p-6">
+          <div><p className="text-sm text-mute">Vous pouvez dépenser</p><p className="mt-1 text-5xl font-semibold tracking-tight">{eur(Math.max(0, d.budget.available))}</p>
+            <p className="mt-2 text-sm text-mute">{eur(d.budget.cash)} en caisse, moins {eur(d.budget.reserve)} de réserve{d.budget.committed > 0 && ` et ${eur(d.budget.committed)} d'achats validés`}.</p></div>
+          <Link href="/analyse/" className="btn btn-main w-full px-6 sm:w-auto">Vérifier un objet</Link>
         </section>
-        <Panel title="Meilleures opportunités" aside={<Link href="/opportunites/" className="text-sm underline">Tout voir</Link>}>
+        <Panel title={d.pending ? `À valider (${d.pending})` : "À valider"} aside={d.pending > 0 && <Link href="/validation/" className="text-sm underline">Tout voir</Link>}>
           {d.best.length ? <ol className="divide-y divide-line">{d.best.map((o) => (
             <li key={o.id}><Link href={`/analyse/?id=${o.id}`} className="flex items-center gap-4 py-3 hover:text-amber"><Thumb src={o.image} className="size-12" />
               <span className="min-w-0 flex-1"><span className="line-clamp-1 font-medium">{o.title}</span><span className="text-sm text-mute">{o.marketplace}, {eur(o.price)}</span></span>
-              <span className="hidden sm:block"><Confidence level={o.confidence} /></span><span className="font-semibold text-gain">{eur(o.net)}</span><Score value={o.score} /></Link></li>
-          ))}</ol> : <p className="text-sm text-mute">Aucune opportunité ne remplit vos critères. Le moteur a besoin de <Link className="text-text underline" href="/cotes/">cotes</Link> (la valeur de revente des produits visés) et de <Link className="text-text underline" href="/radar/">surveillances</Link>.</p>}
+              <span className="hidden sm:block"><Confidence level={o.confidence} /></span><span className="shrink-0 text-right"><span className="block font-semibold text-gain">+{eur(o.net)}</span><span className="text-xs text-mute">net estimé</span></span></Link></li>
+          ))}</ol> : <p className="text-sm text-mute">Rien à décider pour l'instant. Les bonnes affaires s'affichent ici, et aucun achat ne part sans votre accord.</p>}
         </Panel>
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Panel title="Évolution du capital"><Line points={d.capital} label="Trésorerie" /></Panel>
-          <Panel title="Bénéfices cumulés"><Line points={d.profits} label="Bénéfices cumulés" /></Panel>
-          <Panel title="Achats par catégorie"><Bars rows={d.by_category.map((r) => ({ label: r.label, value: r.value, sub: `${r.n} objet${r.n > 1 ? "s" : ""}` }))} /></Panel>
-          <Panel title="Bénéfice par source d'achat"><Bars rows={d.by_source.map((r) => ({ label: r.label, value: r.value, sub: `${r.n} vente${r.n > 1 ? "s" : ""}` }))} /></Panel>
-        </div>
-        <Panel title="Rentabilité moyenne par produit vendu"><dl className="grid gap-5 sm:grid-cols-3"><Stat label="Bénéfice net réel" value={d.gap.avg_net == null ? "Pas encore de vente" : eur(d.gap.avg_net)} /><Stat label="Bénéfice estimé à l'achat" value={d.gap.avg_est == null ? "Pas encore de vente" : eur(d.gap.avg_est)} /><Stat label="Écart moyen" value={d.gap.avg_gap == null ? "Pas encore de vente" : eur(d.gap.avg_gap)} sub="réel moins estimé" /></dl></Panel>
+        {left > 0 && <Panel title="Pour bien démarrer" aside={<span className="text-sm text-mute">{3 - left} sur 3</span>}><ol className="divide-y divide-line">{steps.map(([ok, t, sub, href]) => (
+          <li key={href}><Link href={href} className="flex items-center gap-4 py-3 hover:text-amber"><span aria-hidden className={`grid size-7 shrink-0 place-items-center rounded-full border ${ok ? "border-gain text-gain" : "border-line text-mute"}`}>{ok && <Check size={15} />}</span>
+            <span className="min-w-0 flex-1"><span className={`block font-medium ${ok ? "text-mute" : ""}`}>{t}{ok && <span className="sr-only"> (fait)</span>}</span><span className="text-sm text-mute">{sub}</span></span>{!ok && <ChevronRight size={18} className="shrink-0 text-mute" />}</Link></li>))}</ol></Panel>}
+        <Panel title="Vos résultats" aside={<Link href="/finances/" className="text-sm underline">Détails</Link>}><dl className="grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
+          <Stat label="Bénéfice réalisé" value={eur(d.realised)} tone={d.realised < 0 ? "loss" : d.realised > 0 ? "gain" : undefined} sub="net, après tous les frais" />
+          <Stat label="Bénéfice attendu" value={eur(d.expected)} sub="objets non vendus" />
+          <Stat label="En stock" value={d.in_stock} sub={`${eur(d.locked)} immobilisés`} />
+          <Stat label="Vendus" value={d.sold} sub={`sur ${d.bought} achetés`} /></dl></Panel>
       </>}</Load>
     </Page>
   );

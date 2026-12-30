@@ -61,11 +61,11 @@ async def accept(opp_id: int, user_id: int, seen_cost: Decimal, confirmed: bool)
 
 def _problem(opp, seen_cost: Decimal, b: dict) -> Refusal | None:
     if opp is None:
-        return Refusal("Cette annonce ne correspond plus à aucune cote", "expiree")
+        return Refusal("Cette annonce ne correspond plus à aucun objet suivi", "expiree")
     if opp["status"] == "expiree":
         return Refusal("L'offre n'est plus disponible", "expiree")
     if opp["cost"] is None:
-        return Refusal("Données insuffisantes : aucune cote exploitable", "insuffisant")
+        return Refusal("Données insuffisantes : pas assez de prix de revente", "insuffisant")
     if any(r["niveau"] == "bloquant" for r in opp["analysis"]["risks"]):
         return Refusal("Un risque bloquant a été détecté sur cette annonce", "risque")
     if opp["cost"] > b["available"]:

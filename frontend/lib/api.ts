@@ -25,9 +25,14 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
   return data as T;
 }
 
+/** Dernières réponses, pour afficher une page revisitée sans attendre. Jamais pour les pages dont les champs partent des données. */
+const cache = new Map<string, unknown>();
+const cacheable = (p: string) => !/^\/(settings|platforms|auth|items\/)/.test(p);
+if (typeof window !== "undefined") window.addEventListener("nlk-logout", () => cache.clear());
+
 /** Lecture d'une route, avec actualisation facultative. Une réponse tardive n'écrase jamais une plus récente. */
 export function useData<T>(path: string | null, everyMs = 0) {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<T | null>(() => (path ? (cache.get(path) as T) : null) ?? null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
   const reload = useCallback(async () => {
@@ -35,7 +40,7 @@ export function useData<T>(path: string | null, everyMs = 0) {
     const n = ++seq.current;
     try {
       const d = await api<T>(path);
-      if (n === seq.current) { setData(d); setError(null); }
+      if (n === seq.current) { setData(d); setError(null); if (cacheable(path)) cache.set(path, d); }
     } catch (e) {
       if (n === seq.current) setError((e as Error).message);
     }

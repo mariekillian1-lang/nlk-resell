@@ -37,6 +37,22 @@ def matches(title: str, include: list[str], exclude: list[str]) -> bool:
             and not any(has(t, x) for x in exclude))
 
 
+SMALL = {"de", "du", "des", "la", "le", "les", "un", "une", "et", "en", "avec", "sans", "sur", "pour", "a", "au", "aux", "d", "l"}
+
+
+def keywords(label: str) -> list[str]:
+    """Mots obligatoires déduits d'un nom : « Zelda 2 sur Switch 2 » donne « zelda 2 » et « switch 2 »."""
+    out: list[str] = []
+    for w in norm(label).split():
+        if w in SMALL:
+            continue
+        if w.isdigit() and len(w) < 3 and out:  # un petit nombre seul ne distingue rien : il suit le mot précédent
+            out[-1] += f" {w}"
+        else:
+            out.append(w)
+    return list(dict.fromkeys(out))[:20]
+
+
 def flags(title: str) -> tuple[list[str], list[str]]:
     t = norm(title)
     return (sorted({v for k, v in BLOCKERS.items() if has(t, k)}),

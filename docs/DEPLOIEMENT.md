@@ -33,7 +33,7 @@ Principe : Render héberge l'application ; Supabase garde les données et révei
   aucun autre service gratuit**, sinon tout est suspendu jusqu'au mois suivant.
 - **Render gratuit bloque l'envoi d'e-mails (ports 25, 465, 587)** : utilisez Telegram. La lecture IMAP n'est pas concernée.
 - Supabase gratuit : 500 Mo, mise en pause après environ une semaine de faible activité, pas de sauvegarde garantie.
-- Aucun engagement de disponibilité. La page Administration affiche l'état mesuré, et `/api/health` répond 503 si le
+- Aucun engagement de disponibilité. La page « État du système » affiche l'état mesuré, et `/api/health` répond 503 si le
   moteur est arrêté : vous pouvez y brancher un service de surveillance externe.
 
 ### Passer au payant (seulement avec votre accord)

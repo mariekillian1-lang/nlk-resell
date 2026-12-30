@@ -1,7 +1,7 @@
 # Clés et autorisations
 
 Rien n'est obligatoire pour démarrer : Dealabs, boutiques Shopify, saisie manuelle et cotes marchent sans clé.
-Les clés se saisissent dans l'application (Plateformes, Notifications, Paramètres). Elles sont chiffrées et ne sont
+Les clés se saisissent dans l'application (Réglages : Sources, Alertes, Calculs). Elles sont chiffrées et ne sont
 jamais réaffichées.
 
 | Service | Prix | À quoi ça sert | Où l'obtenir | Alternative gratuite |

@@ -28,7 +28,7 @@ PLATFORMS = [
          access="Compte développeur gratuit. eBay soumet l'accès de production des Buy APIs à son approbation. "
                 "5 000 appels par jour.",
          rules="La licence interdit d'utiliser les données eBay pour suggérer ou modéliser des prix sans accord écrit : "
-               "elles ne servent donc jamais à calculer une cote. Annonces à vendre : texte prêt à copier.",
+               "elles ne servent donc jamais à calculer un prix de revente. Annonces à vendre : texte prêt à copier.",
          url="https://developer.ebay.com/join/api-license-agreement", sell_url="https://www.ebay.fr/sl/sell"),
     dict(key="email", label="Leboncoin (alertes e-mail)", role="Achat", search=True, prices=True, publish=False,
          access="Vos recherches sauvegardées Leboncoin vous envoient des e-mails ; l'application lit votre boîte en IMAP.",

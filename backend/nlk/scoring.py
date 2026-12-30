@@ -89,8 +89,11 @@ def _profit_points(net: Decimal, s) -> float:
 
 
 def analyse(listing: dict, category: dict, prices: list, settings: dict, available: Decimal, today: date,
-            structured: bool = True, shop: bool = False) -> Analysis:
-    """`available` : capital disponible pour un achat, réserve et engagements déjà déduits."""
+            structured: bool = True, shop: bool = False, by_hand: bool = False) -> Analysis:
+    """`available` : capital disponible pour un achat, réserve et engagements déjà déduits.
+
+    `by_hand` : objet choisi par l'utilisateur. Le score minimum ne filtre que les alertes automatiques.
+    """
     v = valuate(prices, today)
     p = CostParams.from_settings(settings)
     conf = confidence(v, listing, structured, shop or listing.get("seller_score") is not None)
@@ -101,8 +104,8 @@ def analyse(listing: dict, category: dict, prices: list, settings: dict, availab
         risks.append({"niveau": "bloquant", "texte": f"Prix en {listing['currency']} : conversion non gérée"})
     if v.resale is None:
         return Analysis(None, None, 0, confidence="insuffisant", risks=risks, valuation=_val(v),
-                        reasons=["Aucune vente relevée sur 180 jours pour cette cote"],
-                        explanation="Revente impossible à estimer : ajoutez des prix de vente constatés à la cote.")
+                        reasons=["Aucune vente relevée sur 180 jours pour cet objet"],
+                        explanation="Revente impossible à estimer : ajoutez des prix auxquels cet objet s'est vendu.")
 
     e = estimate(v.resale, listing["price"], listing["shipping"], category["ebay_fee_pct"], p)
     low = estimate(v.low, listing["price"], listing["shipping"], category["ebay_fee_pct"], p)
@@ -166,7 +169,7 @@ def analyse(listing: dict, category: dict, prices: list, settings: dict, availab
         reasons.append(f"Perte de {-low.net} € dans le scénario prudent")
     if LEVELS.index(conf) < LEVELS.index(settings["min_confidence"]):
         reasons.append("Données trop incertaines")
-    if score < settings["min_score"]:
+    if score < settings["min_score"] and not by_hand:
         reasons.append(f"Score {score}/100, sous le minimum de {settings['min_score']}")
     if e.capital > available:
         reasons.append(f"Coût de {e.capital} € supérieur au budget disponible de {max(available, D(0))} €")

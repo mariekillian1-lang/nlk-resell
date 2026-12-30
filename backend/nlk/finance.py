@@ -82,6 +82,21 @@ def estimate(resale: Decimal, buy_price: Decimal, ship_in: Decimal | None, fee_p
                     other, net, capital, pct(net, capital), pct(net, revenue))
 
 
+def resale_for(goal: Decimal, buy_price: Decimal, ship_in: Decimal | None, fee_pct: Decimal, p: CostParams,
+               other: Decimal = D(0)) -> Decimal | None:
+    """Plus petit prix de revente qui laisse au moins `goal` de bénéfice net. None si aucun n'y suffit."""
+    lo, hi = 0, 100_000_000  # en centimes
+    if estimate(D(hi) / 100, buy_price, ship_in, fee_pct, p, other).net < goal:
+        return None
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if estimate(D(mid) / 100, buy_price, ship_in, fee_pct, p, other).net >= goal:
+            hi = mid
+        else:
+            lo = mid + 1
+    return D(lo) / 100
+
+
 def real_net(*, sale_price, sale_shipping, sale_fees, ship_out, packaging, social, paid_price, paid_shipping,
              other) -> Decimal:
     """Bénéfice réel après vente, à partir des montants réellement payés."""

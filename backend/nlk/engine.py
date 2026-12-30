@@ -74,7 +74,8 @@ def analyse_row(listing, ref, ctx) -> scoring.Analysis:
     cls = CONNECTORS.get(listing["connector"])
     return scoring.analyse(dict(listing), ctx["cats"][ref["category"]], ctx["prices"].get(ref["id"], []),
                            ctx["settings"], ctx["available"], date.today(),
-                           structured=cls.structured if cls else True, shop=bool(cls and cls.shop))
+                           structured=cls.structured if cls else True, shop=bool(cls and cls.shop),
+                           by_hand=listing["connector"] == "manuel")
 
 
 async def evaluate(conn, listing, ctx) -> dict | None:

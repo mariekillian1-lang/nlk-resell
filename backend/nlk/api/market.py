@@ -2,22 +2,24 @@
 import hashlib
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from asyncpg import ForeignKeyViolationError
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import approvals, engine, scoring
+from .. import approvals, engine, matching, scoring
+from ..budget import available
 from ..connectors.base import Found
 from ..connectors.registry import CONNECTORS
 from ..db import pool
-from ..finance import CostParams, estimate
+from ..finance import CostParams, estimate, resale_for
 from ..security import audit
 from .deps import Admin, User
 
 r = APIRouter(prefix="/api", tags=["marché"])
 Money = Field(ge=0, le=100000, max_digits=12, decimal_places=2)
+OnePrice = Annotated[Decimal, Field(gt=0, le=100000, max_digits=12, decimal_places=2)]
 Cond = Literal["neuf", "occasion", "inconnu"]
 
 
@@ -124,6 +126,77 @@ async def calculate(b: Calc, u: User):
     return estimate(b.resale, b.price, b.shipping, fee, CostParams.from_settings(s), b.other).dict()
 
 
+# --- Vérifier un objet -----------------------------------------------------
+
+class Check(BaseModel):
+    price: Decimal = Money
+    shipping: Decimal | None = Field(None, ge=0, le=10000)
+    other: Decimal = Field(Decimal(0), ge=0, le=10000)
+    category: str
+    prices: list[OnePrice] = Field([], max_length=50)
+
+
+@r.post("/check")
+async def check(b: Check, u: User):
+    """Prix de revente à viser, puis verdict dès qu'au moins deux ventes conclues sont connues."""
+    fee = await pool().fetchval("select ebay_fee_pct from nlk.categories where slug = $1", b.category)
+    if fee is None:
+        raise HTTPException(422, "Catégorie inconnue")
+    s = await pool().fetchrow("select * from nlk.settings")
+    p, args = CostParams.from_settings(s), (b.price, b.shipping, fee)
+    goal = s["min_profit"]
+    v = scoring.valuate([{"kind": "vendu", "price": x, "observed_on": date.today(), "days_to_sell": None}
+                         for x in b.prices], date.today())
+    est = estimate(v.resale, *args, p, b.other) if v.resale else None
+    low = estimate(v.low, *args, p, b.other) if v.low else None
+    capital = estimate(Decimal(0), *args, p, b.other).capital
+    budget = await available(pool())
+    if v.sold < 2:
+        verdict = "inconnu"
+    elif v.spread > 0.6:
+        verdict = "incoherent"
+    elif est.net < goal:
+        verdict = "non"
+    else:
+        verdict = "oui" if low.net >= 0 and capital <= budget else "prudence"
+    return {"break_even": resale_for(Decimal(0), *args, p, b.other), "goal_price": resale_for(goal, *args, p, b.other),
+            "goal": goal, "capital": capital, "available": budget, "over_budget": capital > budget, "sold": v.sold,
+            "verdict": verdict, "est": est.dict() if est else None, "net_low": low.net if low else None}
+
+
+class Keep(Manual):
+    title: str = Field(min_length=3, max_length=200)
+    category: str
+    prices: list[OnePrice] = Field(min_length=2, max_length=50)
+
+
+CHECKED = "Vérification d'un objet"
+
+
+@r.post("/check/keep")
+async def keep(b: Keep, u: Admin):
+    """Enregistre en une fois les prix de revente et l'annonce, puis l'analyse comme n'importe quelle autre."""
+    words = matching.keywords(b.title)
+    if not words:
+        raise HTTPException(422, "Donnez un nom plus précis à l'objet")
+    async with pool().acquire() as c, c.transaction():
+        rid = await c.fetchval("select id from nlk.refs where not archived and lower(label) = lower($1) and category = $2 "
+                               "order by id limit 1", b.title, b.category)
+        if not rid:
+            try:
+                rid = await c.fetchval("insert into nlk.refs (label, category, include) values ($1,$2,$3) returning id",
+                                       b.title, b.category, words)
+            except ForeignKeyViolationError as e:
+                raise HTTPException(422, "Catégorie inconnue") from e
+        # Revérifier le même jour remplace le relevé précédent au lieu de compter deux fois les mêmes ventes.
+        await c.execute("delete from nlk.ref_prices where ref_id = $1 and source = $2 and observed_on = current_date",
+                        rid, CHECKED)
+        await _add_prices(c, rid, "vendu", b.prices, CHECKED, date.today(), None)
+        await audit(u["id"], "cote_creee", f"cote:{rid}", conn=c)
+    await engine.reanalyse()
+    return await manual_listing(b, u)
+
+
 # --- Cotes -----------------------------------------------------------------
 
 def _words(v: list[str]) -> list[str]:
@@ -135,23 +208,28 @@ class Ref(BaseModel):
     brand: str | None = Field(None, max_length=80)
     model: str | None = Field(None, max_length=80)
     category: str
-    include: list[str]
+    include: list[str] = []  # vide : déduit du nom
     exclude: list[str] = []
     condition: Literal["neuf", "occasion", "tous"] = "tous"
 
     _w = field_validator("include", "exclude")(_words)
 
-    @field_validator("include")
-    @classmethod
-    def _need(cls, v):
-        if not v or not any(len(w) >= 2 for w in v):
+    @model_validator(mode="after")
+    def _need(self):
+        self.include = self.include or matching.keywords(self.label)
+        if not any(len(w) >= 2 for w in self.include):
             raise ValueError("Au moins un mot obligatoire est nécessaire")
-        return v
+        return self
+
+
+class NewRef(Ref):
+    prices: list[OnePrice] = Field([], max_length=50)  # ventes conclues, relevées aujourd'hui
 
 
 class Price(BaseModel):
     kind: Literal["vendu", "affiche"]
-    price: Decimal = Field(gt=0, le=100000, max_digits=12, decimal_places=2)
+    price: OnePrice | None = None
+    prices: list[OnePrice] = Field([], max_length=50)
     source: str = Field(min_length=2, max_length=200)
     observed_on: date
     days_to_sell: int | None = Field(None, ge=0, le=3650)
@@ -162,6 +240,18 @@ class Price(BaseModel):
         if v > date.today():
             raise ValueError("La date est dans le futur")
         return v
+
+    @model_validator(mode="after")
+    def _some(self):
+        self.prices = self.prices or ([self.price] if self.price else [])
+        if not self.prices:
+            raise ValueError("Ajoutez au moins un prix")
+        return self
+
+
+async def _add_prices(conn, rid: int, kind: str, prices: list[Decimal], source: str, day: date, days: int | None):
+    await conn.executemany("""insert into nlk.ref_prices (ref_id, kind, price, source, observed_on, days_to_sell)
+        values ($1,$2,$3,$4,$5,$6)""", [(rid, kind, p, source, day, days) for p in prices])
 
 
 @r.get("/refs")
@@ -175,11 +265,13 @@ async def refs(u: User):
 
 
 @r.post("/refs")
-async def add_ref(b: Ref, u: Admin):
+async def add_ref(b: NewRef, u: Admin):
     try:
-        rid = await pool().fetchval("""insert into nlk.refs (label, brand, model, category, include, exclude, condition)
-            values ($1,$2,$3,$4,$5,$6,$7) returning id""", b.label, b.brand, b.model, b.category, b.include, b.exclude,
-            b.condition)
+        async with pool().acquire() as c, c.transaction():
+            rid = await c.fetchval("""insert into nlk.refs (label, brand, model, category, include, exclude, condition)
+                values ($1,$2,$3,$4,$5,$6,$7) returning id""", b.label, b.brand, b.model, b.category, b.include,
+                b.exclude, b.condition)
+            await _add_prices(c, rid, "vendu", b.prices, "Relevé manuel", date.today(), None)
     except ForeignKeyViolationError as e:
         raise HTTPException(422, "Catégorie inconnue") from e
     await audit(u["id"], "cote_creee", f"cote:{rid}")
@@ -192,7 +284,7 @@ async def edit_ref(rid: int, b: Ref, u: Admin):
     if (await pool().execute("""update nlk.refs set label=$2, brand=$3, model=$4, category=$5, include=$6, exclude=$7,
             condition=$8 where id=$1""", rid, b.label, b.brand, b.model, b.category, b.include, b.exclude,
             b.condition)) == "UPDATE 0":
-        raise HTTPException(404, "Cote introuvable")
+        raise HTTPException(404, "Objet suivi introuvable")
     await engine.reanalyse()
     return {"ok": True}
 
@@ -208,10 +300,10 @@ async def archive_ref(rid: int, u: Admin):
 @r.post("/refs/{rid}/prices")
 async def add_price(rid: int, b: Price, u: Admin):
     try:
-        await pool().execute("""insert into nlk.ref_prices (ref_id, kind, price, source, observed_on, days_to_sell)
-            values ($1,$2,$3,$4,$5,$6)""", rid, b.kind, b.price, b.source, b.observed_on, b.days_to_sell)
+        async with pool().acquire() as c, c.transaction():
+            await _add_prices(c, rid, b.kind, b.prices, b.source, b.observed_on, b.days_to_sell)
     except ForeignKeyViolationError as e:
-        raise HTTPException(404, "Cote introuvable") from e
+        raise HTTPException(404, "Objet suivi introuvable") from e
     await engine.reanalyse()
     return {"ok": True}
 

@@ -13,8 +13,10 @@ Trouve des produits à acheter et revendre avec bénéfice, calcule tous les fra
 | [docs/RAPPORT_DE_TEST.md](docs/RAPPORT_DE_TEST.md) | Ce qui est testé, et ce qui ne l'est pas |
 
 ## Bien démarrer
-1. **Cotes** : créez une cote par produit visé et saisissez 4 à 8 prix de vente *réellement constatés*. Sans cote, aucune
-   opportunité : l'application n'invente jamais une valeur de revente.
-2. **Radar** : ajoutez des surveillances (Dealabs, boutiques Shopify, puis eBay et Leboncoin une fois configurés).
-3. **Validation** : chaque proposition attend votre décision.
-4. **Achats, Stock, Annonces, Ventes** : suivez l'objet. Chaque vente enregistrée alimente automatiquement sa cote.
+1. **Vérifier** : entrez le prix d'un objet et quelques ventes *réellement conclues*. Le prix de revente à viser et le verdict
+   s'affichent pendant la saisie. « Garder cet objet » enregistre l'annonce et ses prix.
+2. **Trouver** : achats à valider, annonces vues par les recherches automatiques, prix de revente, historique.
+3. **Mes objets** : stock, achats, mise en vente, ventes et argent. Chaque vente enregistrée affine le prix de revente.
+4. **Réglages** : alertes, sources, calculs, état du système.
+
+Sans prix de revente saisi, aucune estimation n'est affichée. Aucun achat n'est validé sans votre accord.

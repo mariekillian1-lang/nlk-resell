@@ -58,7 +58,7 @@ async def add_item(b: NewItem, u: Admin):
             iid = await c.fetchval("""insert into nlk.items (title, category, source, source_url, ref_id, committed)
                 values ($1,$2,$3,$4,$5,0) returning id""", b.title, b.category, b.source, b.source_url, b.ref_id)
         except ForeignKeyViolationError as e:
-            raise HTTPException(422, "Catégorie ou cote inconnue") from e
+            raise HTTPException(422, "Catégorie ou objet suivi inconnu") from e
         await stock.update_item(c, iid, {"paid_price": b.paid_price, "paid_shipping": b.paid_shipping,
                                          "purchased_on": b.purchased_on}, "commande", u["id"])
     await reanalyse()
@@ -227,6 +227,9 @@ async def dashboard(u: User):
         (select count(*) from nlk.opportunities) detected,
         (select count(*) from nlk.opportunities where status = 'en_attente') pending""")
     return {**k, "budget": await budget(db),
+        "setup": await db.fetchrow("""select exists(select 1 from nlk.ref_prices where kind = 'vendu') prices,
+            exists(select 1 from nlk.watches where enabled) watches,
+            (select count(*) = 2 from nlk.secrets where name in ('telegram_token', 'telegram_chat_id')) alerts"""),
         "best": await db.fetch("""select o.id, o.score, o.net, o.confidence, l.title, l.price, l.image, l.marketplace
             from nlk.opportunities o join nlk.listings l on l.id = o.listing_id where o.status = 'en_attente'
             order by o.score desc, o.net desc limit 5"""),

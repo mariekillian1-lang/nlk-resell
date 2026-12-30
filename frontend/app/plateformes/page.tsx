@@ -12,7 +12,7 @@ const ST = { connecte: ["Connecté et fonctionnel", "gain"], a_configurer: ["Con
 export default function Plateformes() {
   const { data, error, reload } = useData<P[]>("/platforms", 30000);
   return (
-    <Page title="Plateformes" intro="« Connecté » signifie que la dernière requête réelle a réussi, rien d'autre."><Load error={error} ready={!!data}><div className="grid gap-4 xl:grid-cols-2">{data?.map((p) => (
+    <Page title="Sources" intro="« Connecté » signifie que la dernière requête réelle a réussi, rien d'autre."><Load error={error} ready={!!data}><div className="grid gap-4 xl:grid-cols-2">{data?.map((p) => (
       <Panel key={p.key} title={p.label} aside={<Tag tone={ST[p.status][1]}>{ST[p.status][0]}</Tag>}>
         <p className="text-sm">{p.why}</p><dl className="mt-3 space-y-2 text-sm"><div><dt className="text-mute">Usage</dt><dd>{p.role}</dd></div><div><dt className="text-mute">Accès</dt><dd>{p.access}</dd></div><div><dt className="text-mute">Règles respectées</dt><dd>{p.rules}</dd></div>{p.state && <div><dt className="text-mute">Activité</dt><dd>{p.state.used} requêtes sur {p.state.daily_quota} aujourd'hui, dernier succès : {time(p.state.last_ok)}</dd></div>}</dl>
         <a className="mt-3 inline-flex items-center gap-1 text-sm underline" href={p.url} target="_blank" rel="noreferrer">Documentation ou site <ExternalLink size={13} /></a>

@@ -35,7 +35,12 @@ export type ItemFull = Item & { next: string[]; events: { at: string; to_status:
 export type Category = { slug: string; label: string; ebay_fee_pct: number; counterfeit_risk: boolean; enabled: boolean };
 export type Budget = { cash: number; committed: number; reserve: number; available: number };
 export type Point = { day: string; value: number };
+export type Verdict = {
+  break_even: number | null; goal_price: number | null; goal: number; capital: number; available: number; over_budget: boolean; sold: number;
+  verdict: "inconnu" | "incoherent" | "non" | "prudence" | "oui"; est: Est | null; net_low: number | null;
+};
 export type Dash = {
+  setup: { prices: boolean; watches: boolean; alerts: boolean };
   budget: Budget; invested: number; spent: number; revenue: number; overheads: number; realised: number; expected: number; locked: number;
   bought: number; sold: number; in_stock: number; detected: number; pending: number; capital: Point[]; profits: Point[];
   best: { id: number; score: number; net: number; confidence: string; title: string; price: number; image: string | null; marketplace: string }[];

@@ -15,20 +15,20 @@ export default function RadarPage() {
   const r = useData<Row[]>(`/radar?q=${encodeURIComponent(dq)}&source=${src}`, 30000), act = useAction();
   const run = (x: Watch) => act.run(async () => { const o = await api<{ error: string | null }>(`/watches/${x.id}/run`, "POST"); await Promise.all([w.reload(), r.reload()]); if (o.error) throw new Error(o.error); });
   return (
-    <Page title="Radar" intro="Les surveillances interrogent les sources autorisées. Chaque annonce vue apparaît ici, retenue ou non." action={<button className="btn btn-main" onClick={() => setEdit("new")}><Plus size={16} />Nouvelle surveillance</button>}>
+    <Page title="Annonces vues" intro="Vos recherches automatiques et tout ce qu'elles ont trouvé." action={<button className="btn btn-main" onClick={() => setEdit("new")}><Plus size={16} />Nouvelle recherche</button>}>
       {act.error && <Note tone="bad">{act.error}</Note>}
-      <Panel title="Surveillances"><Load error={w.error} ready={!!w.data}>{w.data?.length ? <ul className="divide-y divide-line">{w.data.map((x) => (
+      <Panel title="Recherches automatiques"><Load error={w.error} ready={!!w.data}>{w.data?.length ? <ul className="divide-y divide-line">{w.data.map((x) => (
         <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3"><div className="min-w-0 flex-1 basis-60"><p className="font-medium">{x.label} {!x.enabled && <Tag>En pause</Tag>}</p>
           <p className="text-sm text-mute">{SRC[x.connector]}{x.params.shop && ` ${x.params.shop}`}{x.query && `, « ${x.query} »`}, toutes les {Math.round(Math.max(x.interval_s, x.min_interval_s) / 60)} min</p>
           {x.last_status === "erreur" ? <p className="text-sm text-loss">{x.last_error}</p> : <p className="text-sm text-mute">{x.last_run ? `Dernière recherche ${ago(x.last_run)} : ${x.found ?? 0} annonces, ${x.fresh ?? 0} nouvelles` : "Pas encore exécutée"}</p>}</div>
           <button className="btn" disabled={act.busy} onClick={() => run(x)}><Play size={15} />Lancer</button><button className="btn" aria-label={`Modifier ${x.label}`} onClick={() => setEdit(x)}><Pencil size={15} /></button></li>))}</ul>
-        : <Empty title="Aucune surveillance">Commencez par le flux Dealabs ou une boutique Shopify : ces sources fonctionnent sans clé.</Empty>}</Load></Panel>
-      <Panel title="Annonces vues" aside={<div className="flex gap-2"><input className="field w-36" type="search" placeholder="Rechercher" aria-label="Rechercher une annonce" value={q} onChange={(e) => setQ(e.target.value)} /><select className="field w-36" aria-label="Source" value={src} onChange={(e) => setSrc(e.target.value)}><option value="">Toutes</option>{Object.entries(SRC).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>}>
+        : <Empty title="Aucune recherche">Commencez par le flux Dealabs ou une boutique Shopify : ces sources fonctionnent sans clé.</Empty>}</Load></Panel>
+      <Panel title="Résultats" aside={<div className="flex gap-2"><input className="field w-36" type="search" placeholder="Rechercher" aria-label="Rechercher une annonce" value={q} onChange={(e) => setQ(e.target.value)} /><select className="field w-36" aria-label="Source" value={src} onChange={(e) => setSrc(e.target.value)}><option value="">Toutes</option>{Object.entries(SRC).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>}>
         <Load error={r.error} ready={!!r.data}>{r.data?.length ? <ul className="divide-y divide-line">{r.data.map((l) => (
           <li key={l.id} className="flex items-center gap-4 py-3"><Thumb src={l.image} className="size-14" /><div className="min-w-0 flex-1"><a href={l.url} target="_blank" rel="noreferrer" className="line-clamp-2 font-medium hover:text-amber">{l.title} <ExternalLink size={13} className="inline text-mute" /></a><p className="text-sm text-mute">{l.marketplace}, vu {ago(l.first_seen)}</p></div>
-            <div className="shrink-0 text-right text-sm"><p className="font-semibold">{eur(l.price)}</p>{l.opportunity_id ? <Link className="underline" href={`/analyse/?id=${l.opportunity_id}`}>{l.net == null ? "Analyse" : `${eur(l.net)} nets`}</Link> : <span className="text-mute">Sans cote</span>}</div></li>))}</ul>
+            <div className="shrink-0 text-right text-sm"><p className="font-semibold">{eur(l.price)}</p>{l.opportunity_id ? <Link className="underline" href={`/analyse/?id=${l.opportunity_id}`}>{l.net == null ? "Analyse" : `${eur(l.net)} nets`}</Link> : <span className="text-mute">Prix de revente inconnu</span>}</div></li>))}</ul>
           : <p className="text-sm text-mute">Aucune annonce pour le moment.</p>}</Load></Panel>
-      <Dialog open={!!edit} onClose={() => setEdit(null)} title={edit === "new" ? "Nouvelle surveillance" : "Modifier la surveillance"}>{edit && <WatchForm w={edit === "new" ? null : edit} done={() => { setEdit(null); w.reload(); }} />}</Dialog>
+      <Dialog open={!!edit} onClose={() => setEdit(null)} title={edit === "new" ? "Nouvelle recherche" : "Modifier la recherche"}>{edit && <WatchForm w={edit === "new" ? null : edit} done={() => { setEdit(null); w.reload(); }} />}</Dialog>
     </Page>
   );
 }
@@ -37,7 +37,7 @@ function WatchForm({ w, done }: { w: Watch | null; done: () => void }) {
   const [c, setC] = useState(w?.connector ?? "rss");
   const p = w?.params ?? {};
   return (
-    <Form label="Enregistrer" extra={w && <button type="button" className="btn btn-bad" onClick={() => confirm("Supprimer cette surveillance ? Les annonces déjà vues sont conservées.") && api(`/watches/${w.id}`, "DELETE").then(done)}>Supprimer</button>} onSubmit={async (f) => {
+    <Form label="Enregistrer" extra={w && <button type="button" className="btn btn-bad" onClick={() => confirm("Supprimer cette recherche ? Les annonces déjà vues sont conservées.") && api(`/watches/${w.id}`, "DELETE").then(done)}>Supprimer</button>} onSubmit={async (f) => {
       const max = num(f.get("max_price")); if (max === undefined) throw new ApiError("Prix maximum invalide", 0);
       const params = Object.fromEntries(["shop", "url", "senders", "condition"].filter((k) => f.get(k)).map((k) => [k, String(f.get(k))]));
       await api(w ? `/watches/${w.id}` : "/watches", w ? "PUT" : "POST", { label: f.get("label"), connector: c, query: String(f.get("query") ?? ""), params, max_price: max, interval_s: Number(f.get("minutes")) * 60, enabled: f.get("enabled") === "on" }); done();

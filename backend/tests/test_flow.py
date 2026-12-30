@@ -384,3 +384,64 @@ def test_ui_serves_next_files(tmp_path):
     assert c.get("/radar/__next.radar.__PAGE__.txt").text == "ok"
     assert c.get("/radar/__next.autre.__PAGE__.txt").status_code == 404
     assert c.get("/..%2f..%2fsecret.__PAGE__.txt").status_code == 404
+
+
+async def test_check_gives_target_price_and_verdict(api):
+    body = {"price": 29.99, "category": "electronique"}
+    r = (await api.post("/api/check", json=body)).json()
+    assert r["verdict"] == "inconnu" and r["est"] is None and r["break_even"] < r["goal_price"]
+    for key, goal in (("break_even", 0), ("goal_price", r["goal"])):  # le prix annoncé suffit, un centime de moins non
+        calc = lambda v: api.post("/api/calculate", json=body | {"resale": round(v, 2)})
+        assert (await calc(r[key])).json()["net"] >= goal > (await calc(r[key] - 0.01)).json()["net"]
+
+    async def verdict(prices, **k):
+        return (await api.post("/api/check", json=body | {"prices": prices} | k)).json()["verdict"]
+    assert await verdict([90]) == "inconnu"
+    assert await verdict([90, 92, 95]) == "oui"
+    assert await verdict([35, 38, 42]) == "non"
+    assert await verdict([40, 90, 92, 95, 96]) == "oui"
+    assert await verdict([5, 100, 100]) == "incoherent" or await verdict([5, 5, 200]) == "incoherent"
+    assert await verdict([300, 310], price=95) == "prudence"  # rentable, mais au-dessus du budget
+    assert (await api.post("/api/check", json=body | {"prices": [-1]})).status_code == 422
+    assert (await api.post("/api/check", json=body | {"category": "zzz"})).status_code == 422
+
+
+async def test_keep_creates_everything_once(api, clean):
+    body = {"title": "Casque Gaming X200", "url": "https://ex.com/a", "price": 15, "shipping": 4, "condition": "occasion",
+            "marketplace": "Leboncoin", "category": "accessoires", "prices": [58, 60, 61, 62]}
+    oid = (await api.post("/api/check/keep", json=body)).json()["opportunity_id"]
+    o = (await api.get(f"/api/opportunities/{oid}")).json()
+    assert o["status"] == "en_attente" and o["resale"] == 60.5 and len(o["ref_prices"]) == 4
+    assert (await api.post("/api/check/keep", json=body | {"prices": [58, 60]})).json()["opportunity_id"] == oid
+    assert await clean.fetchval("select count(*) from nlk.refs") == 1
+    assert await clean.fetchval("select count(*) from nlk.ref_prices") == 2  # remplacé, pas compté deux fois
+    assert await clean.fetchval("select count(*) from nlk.items") == 0  # rien n'est acheté sans validation
+    assert (await api.post("/api/check/keep", json=body | {"category": "zzz"})).status_code == 422
+    async with client() as anon:
+        assert (await anon.post("/api/check/keep", json=body)).status_code == 401
+
+
+async def test_ref_with_prices_in_one_go(api):
+    r = await api.post("/api/refs", json={"label": "Zelda 2 sur Switch 2", "category": "jeux-video", "prices": [40, 42.5]})
+    ref = (await api.get("/api/refs")).json()[0]
+    assert ref["include"] == ["zelda 2", "switch 2"] and ref["valuation"]["sold"] == 2
+    p = {"kind": "vendu", "source": "relevé", "observed_on": "2026-01-01"}
+    url = f"/api/refs/{r.json()['id']}/prices"
+    assert (await api.post(url, json=p)).status_code == 422
+    assert (await api.post(url, json=p | {"prices": [41, 43]})).status_code == 200
+    assert len((await api.get("/api/refs")).json()[0]["prices"]) == 4
+
+
+async def test_good_deal_checked_by_hand_can_be_accepted(api):
+    """« Bonne affaire » à l'écran doit rester vrai jusqu'à l'acceptation, sans lever les autres sécurités."""
+    body = {"title": "Enceinte Boom 3", "url": "https://ex.com/b", "price": 25, "condition": "occasion",
+            "marketplace": "Leboncoin", "category": "divers", "prices": [62, 58.5, 65]}
+    assert (await api.post("/api/check", json={k: body[k] for k in ("price", "category", "prices")})).json()["verdict"] == "oui"
+    oid = (await api.post("/api/check/keep", json=body)).json()["opportunity_id"]
+    o = (await api.get(f"/api/opportunities/{oid}")).json()
+    assert o["score"] < 50 and o["status"] == "en_attente"
+    r = await api.post(f"/api/opportunities/{oid}/accept", json={"seen_cost": o["cost"], "confirmed": True})
+    assert r.status_code == 200, r.text
+    for i, bad in enumerate(({"title": "Enceinte Boom 3 HS"}, {"price": 60}, {"price": 95, "prices": [300, 310]})):
+        oid = (await api.post("/api/check/keep", json=body | {"url": f"https://ex.com/z{i}"} | bad)).json()["opportunity_id"]
+        assert (await api.get(f"/api/opportunities/{oid}")).json()["status"] == "detectee", bad

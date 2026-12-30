@@ -1,6 +1,6 @@
 # Rapport de test, 29 décembre 2026
 
-## Résultat : 77 tests automatiques sur 77 réussis
+## Résultat : 81 tests automatiques sur 81 réussis
 Exécutés sur un vrai PostgreSQL 17 (`python -m pytest -q`). Analyse statique (ruff, TypeScript) sans erreur.
 
 | Sujet | Vérifié |
@@ -22,6 +22,10 @@ Exécutés sur un vrai PostgreSQL 17 (`python -m pytest -q`). Analyse statique (
 Toutes les pages ouvertes en 390 × 844 ; tableau de bord, validation, analyse, annonces, plateformes, finances et
 administration aussi en 1360 × 900. Parcours accepter > confirmer > commander effectué dans le navigateur, données fictives.
 Corrigés à cette occasion : liste du Radar qui débordait sur mobile, fichiers introuvables lors de la navigation.
+
+Réorganisation du 30/12/2026 (5 rubriques) : parcours « Vérifier, garder, accepter » joué en entier, puis 15 pages ouvertes
+deux fois de suite en largeur téléphone, sans erreur ni débordement. Corrigé : la page « Mettre en vente » plantait quand la
+liste des objets arrivait avant celle des plateformes.
 
 ## NON testé en conditions réelles
 | Élément | Pourquoi | Niveau de preuve |
