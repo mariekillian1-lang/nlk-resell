@@ -52,7 +52,7 @@ async def headers(req: Request, call_next):
         res.headers["Strict-Transport-Security"] = "max-age=31536000"
     if req.url.path.startswith("/api/"):
         res.headers.setdefault("Cache-Control", "no-store")
-        if req.url.path == "/api/auth/state" and req.headers.get("x-nlk") and not req.headers.get("x-nlk-ui"):
+        if req.url.path in ("/api/auth/me", "/api/auth/state") and req.headers.get("x-nlk") and not req.headers.get("x-nlk-ui"):
             res.headers["Clear-Site-Data"] = '"cache"'  # interface d'avant le 30/12/2026, restée dans le navigateur
     elif req.url.path.startswith("/_next/static/") and res.status_code == 200:  # noms de fichiers uniques à chaque version
         res.headers["Cache-Control"] = "public, max-age=31536000, immutable"
