@@ -54,6 +54,8 @@ async def headers(req: Request, call_next):
         res.headers.setdefault("Cache-Control", "no-store")
     elif req.url.path.startswith("/_next/static/") and res.status_code == 200:  # noms de fichiers uniques à chaque version
         res.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    else:  # pages : le navigateur vérifie à chaque visite, sinon il ressort l'ancienne version après une mise à jour
+        res.headers["Cache-Control"] = "no-cache"
     return res
 
 

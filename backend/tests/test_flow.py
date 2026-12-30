@@ -445,3 +445,8 @@ async def test_good_deal_checked_by_hand_can_be_accepted(api):
     for i, bad in enumerate(({"title": "Enceinte Boom 3 HS"}, {"price": 60}, {"price": 95, "prices": [300, 310]})):
         oid = (await api.post("/api/check/keep", json=body | {"url": f"https://ex.com/z{i}"} | bad)).json()["opportunity_id"]
         assert (await api.get(f"/api/opportunities/{oid}")).json()["status"] == "detectee", bad
+
+
+async def test_pages_are_revalidated_and_api_never_stored(api):
+    assert (await api.get("/")).headers["cache-control"] == "no-cache"
+    assert (await api.get("/api/live")).headers["cache-control"] == "no-store"

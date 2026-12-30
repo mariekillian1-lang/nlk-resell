@@ -1,6 +1,6 @@
 # Rapport de test, 29 décembre 2026
 
-## Résultat : 81 tests automatiques sur 81 réussis
+## Résultat : 82 tests automatiques sur 82 réussis
 Exécutés sur un vrai PostgreSQL 17 (`python -m pytest -q`). Analyse statique (ruff, TypeScript) sans erreur.
 
 | Sujet | Vérifié |
@@ -26,6 +26,7 @@ Corrigés à cette occasion : liste du Radar qui débordait sur mobile, fichiers
 Réorganisation du 30/12/2026 (5 rubriques) : parcours « Vérifier, garder, accepter » joué en entier, puis 15 pages ouvertes
 deux fois de suite en largeur téléphone, sans erreur ni débordement. Corrigé : la page « Mettre en vente » plantait quand la
 liste des objets arrivait avant celle des plateformes.
+Mise en ligne : service actif, 15 pages servies en moins de 0,4 s. Corrigé : le navigateur ressortait l'ancien accueil.
 
 ## NON testé en conditions réelles
 | Élément | Pourquoi | Niveau de preuve |
@@ -34,7 +35,6 @@ liste des objets arrivait avant celle des plateformes.
 | Leboncoin par e-mail | Pas d'accès à une boîte | E-mails **fabriqués** : le format réel peut demander un ajustement |
 | Envoi Telegram et e-mail | Pas de bot ni de compte | Envois simulés |
 | Rédaction par Claude | Pas de clé | Aucune exécution |
-| Base Supabase | Projet créé, tables identiques à la base locale (empreintes comparées) | L'application ne s'y est pas encore connectée |
-| Render, réveil pg_cron, sauvegarde GitHub | À configurer | Formats des fichiers YAML validés, aucune exécution |
-| Image Docker et docker-compose | Docker absent du PC | Image construite avec succès par GitHub ; jamais démarrée. docker-compose jamais lancé |
-| Rentabilité réelle | Aucune cote ni vente enregistrée | Aucune promesse possible |
+| Sauvegarde GitHub | À configurer | Format du fichier YAML validé, aucune exécution |
+| docker-compose | Docker absent du PC | Jamais lancé ; l'image Docker, elle, tourne sur Render |
+| Rentabilité réelle | Aucune vente enregistrée | Aucune promesse possible |
