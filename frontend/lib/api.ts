@@ -11,7 +11,7 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
   try {
     res = await fetch("/api" + path, {
       method, credentials: "same-origin",
-      headers: { "X-NLK": "1", ...(body && !form ? { "Content-Type": "application/json" } : {}) },
+      headers: { "X-NLK": "1", "X-NLK-UI": "2", ...(body && !form ? { "Content-Type": "application/json" } : {}) },
       body: form ? body : body ? JSON.stringify(body) : undefined,
     });
   } catch {

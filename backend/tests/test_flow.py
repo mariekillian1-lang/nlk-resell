@@ -450,3 +450,5 @@ async def test_good_deal_checked_by_hand_can_be_accepted(api):
 async def test_pages_are_revalidated_and_api_never_stored(api):
     assert (await api.get("/")).headers["cache-control"] == "no-cache"
     assert (await api.get("/api/live")).headers["cache-control"] == "no-store"
+    assert (await api.get("/api/auth/state")).headers["clear-site-data"] == '"cache"'  # ancienne interface
+    assert "clear-site-data" not in (await api.get("/api/auth/state", headers={"X-NLK-UI": "2"})).headers
