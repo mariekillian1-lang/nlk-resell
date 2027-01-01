@@ -508,3 +508,78 @@ async def test_radar_shows_only_targets_by_default(api):
     r = (await api.get("/api/radar")).json()
     assert [(x["title"], x["product_key"]) for x in r] == [("Zelda Tears of the Kingdom", "totk")]
     assert len((await api.get("/api/radar?everything=true")).json()) == 3
+
+
+def _offer(title, shop, price, ship=None, **kw):
+    v = {"url": f"https://{shop}.fr/p", "price": {"amount": price, "currency": "EUR"}, "condition": ["secondhand"],
+         "availability": {"available": True}, "seller": {"id": shop, "name": shop}} | kw
+    if ship is not None:
+        v["fulfillment"] = {"methods": [{"options": [{"total": {"amount": ship, "currency": "EUR"}}, {}]}]}
+    return {"title": title, "variants": [v]}
+
+
+SAPHIR = [
+    _offer("Pokémon Saphir Alpha - 3DS", "aaa", 3000, 399), _offer("Pokémon Saphir Alpha", "bbb", 7000, 0),
+    _offer("Pokémon Saphir Alpha (GB)", "ccc", 8000), _offer("Pokémon Saphir Alpha", "ccc", 9000, 0),
+    _offer("Pokémon Saphir Alpha cartouche seule", "ddd", 1000, 0), _offer("Pokémon Saphir Alpha", "eee", 100, 0),
+    _offer("Pokémon Saphir Alpha", "fff", 2000, 0, condition=["new"]), _offer("Pokémon Saphir Alpha HS", "ggg", 2000, 0),
+    _offer("Pokémon Saphir Alpha", "hhh", 2000, 0, availability={"available": False}),
+    _offer("Pokémon Saphir Alpha", "iii", 2000, 0, seller={}),
+    _offer("Pokémon Saphir Alpha", "jjj", 2000, 0, url="javascript:alert(1)"), _offer("Carte Pokémon", "kkk", 100, 0)]
+SAPHIR[9]["variants"][0] |= {"price": {"amount": 2000, "currency": "USD"}, "seller": {"id": "iii", "name": "iii"}}
+
+
+async def test_deal_compares_real_offers_and_labels_the_estimate(api, monkeypatch):
+    from nlk import deals
+    calls = []
+
+    async def fetch(q):
+        calls.append(q)
+        return SAPHIR
+    monkeypatch.setattr(deals, "_fetch", fetch)
+    deals._cache.clear()
+    d = (await api.get("/api/deals/saphir")).json()
+    assert [(o["shop"], o["price"], o["shipping"]) for o in d["offers"]] == [("aaa", 30, 3.99), ("bbb", 70, 0), ("ccc", 80, None)]
+    assert d["offers"][2]["foreign"] and not d["offers"][0]["foreign"]
+    assert d["basis"] == "boutiques" and d["resale"] == 70 and d["offers"][0]["net"] > 0 > d["offers"][1]["net"]
+    assert d["offers"][0]["net"] == (await api.post("/api/calculate", json={
+        "resale": 70, "price": 30, "shipping": 3.99, "category": "jeux-video"})).json()["net"]
+    for x in (40, 42):  # de vraies ventes relevées remplacent toujours l'estimation
+        await api.post("/api/products/saphir/prices", json={"price": x})
+    d = (await api.get("/api/deals/saphir")).json()
+    assert d["basis"] == "ventes" and d["resale"] == 41 and d["count"] == 2 and d["offers"][0]["net"] < 10
+    assert calls == ["Pokémon Saphir Alpha Nintendo 3DS"]  # une seule recherche en moins de dix minutes
+    assert await db_count() == 0
+    assert (await api.get("/api/deals/zzz")).status_code == 404
+    monkeypatch.setattr(deals, "TTL", -1)  # passé ce délai, rien n'est gardé
+    await api.get("/api/deals/saphir")
+    assert len(calls) == 2
+
+
+async def db_count():
+    from nlk.db import pool
+    return await pool().fetchval("select count(*) from nlk.listings")
+
+
+async def test_deal_without_enough_shops_stays_unknown(api, monkeypatch):
+    from nlk import deals
+    from nlk.connectors.base import ConnectorError
+
+    async def two(q):
+        return SAPHIR[:2]
+
+    async def down(q):
+        raise ConnectorError("Panne")
+    monkeypatch.setattr(deals, "_fetch", two)
+    deals._cache.clear()
+    d = (await api.get("/api/deals/saphir")).json()
+    assert d["resale"] is None and d["basis"] is None and d["max_total"] is None and all(o["net"] is None for o in d["offers"])
+    monkeypatch.setattr(deals, "_fetch", down)
+    deals._cache.clear()
+    assert (await api.get("/api/deals/saphir")).status_code == 502
+
+
+async def test_deals_need_an_account(clean):
+    from .conftest import client
+    async with client() as c:
+        assert (await c.get("/api/deals/saphir")).status_code == 401

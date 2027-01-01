@@ -72,6 +72,7 @@ function Products() {
 
 function ProductPage({ k }: { k: string }) {
   const { data, error, reload } = useData<Product[]>("/products"), queue = useRef(Promise.resolve()), [err, setErr] = useState("");
+  const from = useSearchParams(), shop = from.get("chez"), price = Number(from.get("prix")) || 0;
   const p = data?.find((x) => x.key === k);
   // À la file : des prix saisis très vite sont tous enregistrés, dans l'ordre.
   const sync = (job: () => Promise<unknown>) => { queue.current = queue.current.then(async () => { try { setErr(""); await job(); } catch (e) { setErr((e as Error).message); } await reload(); }); };
@@ -79,6 +80,7 @@ function ProductPage({ k }: { k: string }) {
   return (
     <Page title={p?.label ?? "Produit"} intro={p?.proof ? <>{proof(p)} dans le monde. <a className="underline" href={p.proof.url} target="_blank" rel="noreferrer">Source : {p.proof.by}</a>, {p.proof.at}. {p.proof.note}</> : undefined} action={<Link href="/analyse/" className="btn">Tous les produits</Link>}>
       <Load error={error} ready={!!data}>{!p ? <Empty title="Produit introuvable">Revenez à la liste des produits.</Empty> : <>
+        {shop && price && <Note>Annonce choisie : {eur(price + (Number(from.get("port")) || 0))} chez {shop}. {p.sold.length < 2 ? "Entrez deux prix de vente ci-dessous : le verdict s'affichera en bas de page." : "Le verdict est en bas de page."}</Note>}
         {p.counterfeit_risk && <Note tone="warn">Ce type d'objet est souvent copié. Demandez une preuve d'achat.</Note>}
         <div className="grid items-start gap-6 lg:grid-cols-2">
           <Panel title="1. À combien se vend-il ?"><div className="space-y-4">
@@ -107,7 +109,8 @@ function ProductPage({ k }: { k: string }) {
 
 /** Une annonce précise a été repérée : verdict détaillé, puis enregistrement pour décision. */
 function Found({ p }: { p: Product }) {
-  const router = useRouter(), [price, setPrice] = useState(""), [ship, setShip] = useState(""), [r, setR] = useState<Verdict | null>(null), [err, setErr] = useState("");
+  const from = useSearchParams(), shop = from.get("chez") ?? "", fr = (k: string) => (from.get(k) ?? "").replace(".", ",");
+  const router = useRouter(), [price, setPrice] = useState(fr("prix")), [ship, setShip] = useState(fr("port")), [r, setR] = useState<Verdict | null>(null), [err, setErr] = useState("");
   const n = num(price), s = num(ship), body = n && s !== undefined ? JSON.stringify({ price: n, shipping: s, category: p.category, prices: p.sold.map((x) => x.price) }) : null;
   useEffect(() => {
     if (!body) { setR(null); setErr(""); return; }
@@ -125,8 +128,8 @@ function Found({ p }: { p: Product }) {
         {r && (r.verdict === "oui" || r.verdict === "prudence") && !r.over_budget && <Form label="Garder cette annonce" onSubmit={async (f) => {
           const o = await api<{ opportunity_id: number | null }>("/listings", "POST", { title: p.label, url: String(f.get("url")).trim(), marketplace: f.get("marketplace"), condition: f.get("condition"), price: n, shipping: s });
           router.push(o.opportunity_id ? `/analyse/?id=${o.opportunity_id}` : "/radar/"); }}>
-          <Field label="Lien de l'annonce"><input className="field" name="url" type="url" required placeholder="https://" /></Field>
-          <div className="grid grid-cols-2 gap-4"><Field label="Vu sur"><select className="field" name="marketplace"><option>Leboncoin</option><option>eBay</option><option>Brocante</option><option>Autre</option></select></Field><Field label="État"><select className="field" name="condition"><option value="occasion">Occasion</option><option value="neuf">Neuf</option></select></Field></div>
+          <Field label="Lien de l'annonce"><input className="field" name="url" type="url" required placeholder="https://" defaultValue={/^https:\/\//.test(from.get("lien") ?? "") ? from.get("lien")! : ""} /></Field>
+          <div className="grid grid-cols-2 gap-4"><Field label="Vu sur"><select className="field" name="marketplace">{shop.length >= 2 && <option>{shop}</option>}<option>Leboncoin</option><option>eBay</option><option>Brocante</option><option>Autre</option></select></Field><Field label="État"><select className="field" name="condition"><option value="occasion">Occasion</option><option value="neuf">Neuf</option></select></Field></div>
           <p className="text-sm text-mute">Rien n'est acheté : vous décidez ensuite.</p></Form>}
       </div>
       {r?.est ? <div><p className="mb-3 text-sm font-medium">Si vous le revendez {eur(r.est.resale)}</p><Cascade est={r.est} detail /></div> : <p className="text-sm text-mute">Entrez son prix : le détail de ce que vous gagnez s'affiche ici, frais par frais.</p>}

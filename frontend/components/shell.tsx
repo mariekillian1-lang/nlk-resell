@@ -11,7 +11,7 @@ import { Field, Form, Note } from "./ui";
 type Section = { label: string; icon: LucideIcon; pages: [string, string][] };
 const NAV: Section[] = [
   { label: "Accueil", icon: House, pages: [["/", "Accueil"]] },
-  { label: "Produits", icon: Flame, pages: [["/analyse/", "Produits phares"]] },
+  { label: "Affaires", icon: Flame, pages: [["/affaires/", "Acheter et revendre"], ["/analyse/", "Calculer un prix"]] },
   { label: "Annonces", icon: Radar, pages: [["/radar/", "Annonces trouvées"], ["/validation/", "À valider"], ["/opportunites/", "Historique"]] },
   { label: "Mes objets", icon: Boxes, pages: [["/stock/", "En stock"], ["/achats/", "Achats"], ["/annonces/", "Mettre en vente"], ["/ventes/", "Ventes"], ["/finances/", "Argent"]] },
   { label: "Réglages", icon: Settings, pages: [["/notifications/", "Alertes"], ["/plateformes/", "Sources"], ["/cotes/", "Objets suivis"], ["/parametres/", "Calculs"], ["/administration/", "État du système"]] },

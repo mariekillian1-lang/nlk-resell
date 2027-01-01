@@ -18,7 +18,8 @@ FIELDS = {
 
 PLATFORMS = [
     dict(key="shopify", label="Boutiques Shopify", role="Achat", search=True, prices=True, publish=False,
-         access="Catalogue UCP public ouvert aux agents, sans clé. Toutes les boutiques ne l'activent pas.",
+         access="Catalogue UCP public ouvert aux agents, sans clé. Toutes les boutiques ne l'activent pas. "
+                "La page Affaires interroge aussi, quand vous l'ouvrez, le catalogue mondial des boutiques.",
          rules="Lecture du catalogue uniquement. L'achat se fait par vous, sur le site de la boutique.",
          url="https://shopify.dev/docs/agents/catalog/storefront-catalog"),
     dict(key="rss", label="Dealabs et flux RSS", role="Achat", search=True, prices=True, publish=False,

@@ -10,6 +10,8 @@ pg_cron ──> GET /api/live ───────┘        └─ connecteurs
 |---|---|
 | `connectors/` | Un fichier par source : `search` et `check`. Une panne reste isolée |
 | `engine.py` | Quotas, enregistrement des annonces, rapprochement avec les cotes, revérification |
+| `catalog.py` | Produits phares et leurs volumes de vente officiels |
+| `deals.py` | Affaires : catalogue mondial Shopify lu à la demande, en mémoire moins de 10 minutes, jamais en base |
 | `scoring.py`, `finance.py`, `matching.py` | Calcul pur, sans base ni réseau |
 | `approvals.py`, `budget.py` | Acceptation d'un achat, sous verrou |
 | `stock.py`, `drafts.py` | Cycle de l'objet, livre de caisse, textes d'annonces |

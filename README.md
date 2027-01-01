@@ -13,7 +13,9 @@ Trouve des produits à acheter et revendre avec bénéfice, calcule tous les fra
 | [docs/RAPPORT_DE_TEST.md](docs/RAPPORT_DE_TEST.md) | Ce qui est testé, et ce qui ne l'est pas |
 
 ## Bien démarrer
-1. **Produits** : choisissez un produit phare (ventes publiées par Nintendo, Sony ou Take-Two) ou ajoutez le vôtre. Recopiez
+1. **Affaires** : occasions en stock dans des boutiques de l'Union européenne, avec lien d'achat, prix de revente et bénéfice
+   après frais. Sans ventes relevées, le prix de revente est une estimation tirée des prix demandés par les boutiques.
+   Onglet *Calculer un prix* : choisissez un produit phare (ventes publiées par Nintendo, Sony ou Take-Two) ou ajoutez le vôtre. Recopiez
    2 à 5 prix de ventes *réellement conclues* : le prix d'achat maximum s'affiche, avec les recherches déjà remplies.
 2. **Annonces** : annonces de ces produits repérées automatiquement, achats à valider, historique.
 3. **Mes objets** : stock, achats, mise en vente, ventes et argent. Chaque vente enregistrée affine le prix de revente.

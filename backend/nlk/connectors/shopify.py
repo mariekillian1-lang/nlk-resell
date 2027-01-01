@@ -10,7 +10,13 @@ from .base import Check, Connector, ConnectorError, Found, public_host
 
 VERSION = "2026-08-25"
 EXAMPLE = f"https://shopify.dev/ucp/agent-profiles/examples/{VERSION}/valid-with-capabilities.json"
+_DOC, _SCHEMA = "https://shopify.dev/docs/agents/catalog/", f"https://shopify.dev/ucp/schemas/{VERSION}/"
+_BASE = ["dev.ucp.shopping.catalog.lookup", "dev.ucp.shopping.catalog.search"]
 PROFILE = {"ucp": {"version": VERSION, "capabilities": {
+    "dev.shopify.catalog": [{"version": VERSION, "spec": _DOC + "storefront-catalog",
+                             "schema": _SCHEMA + "shopify_catalog.json", "extends": _BASE}],
+    "dev.shopify.catalog.global": [{"version": VERSION, "spec": _DOC + "global-catalog",
+                                    "schema": _SCHEMA + "shopify_catalog_global.json", "extends": _BASE}],
     "dev.ucp.shopping.catalog.search": [{"version": VERSION}],
     "dev.ucp.shopping.catalog.lookup": [{"version": VERSION}]}}}
 

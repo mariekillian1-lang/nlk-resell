@@ -1,6 +1,6 @@
 # Rapport de test, 29 décembre 2026
 
-## Résultat : 86 tests automatiques sur 86 réussis
+## Résultat : 89 tests automatiques sur 89 réussis
 Exécutés sur un vrai PostgreSQL 17 (`python -m pytest -q`). Analyse statique (ruff, TypeScript) sans erreur.
 
 | Sujet | Vérifié |
@@ -42,3 +42,7 @@ Leboncoin et eBay sont vérifiés dans leur forme, pas ouverts : l'application n
 | Sauvegarde GitHub | À configurer | Format du fichier YAML validé, aucune exécution |
 | docker-compose | Docker absent du PC | Jamais lancé ; l'image Docker, elle, tourne sur Render |
 | Rentabilité réelle | Aucune vente enregistrée | Aucune promesse possible |
+
+Page Affaires (01/01/2027) : 34 produits interrogés avec de vraies annonces, 3 avec un bénéfice estimé, parcours « affaire,
+prix vendus, décision » joué jusqu'à « En attente de validation » avec des prix de vente fictifs. Aucun achat réel. Les prix de
+revente sans vente relevée sont des estimations et n'ont pas été comparés aux ventes eBay.

@@ -45,6 +45,11 @@ export type Product = {
   sold: { id: number; price: number; own: boolean }[]; resale: number | null; low: number | null; high: number | null; mixed: boolean;
   max_total: number | null; goal: number; links: { sold: string; leboncoin: string; ebay: string };
 };
+export type Deal = {
+  key: string; label: string; resale: number | null; basis: "ventes" | "boutiques" | null; count: number; max_total: number | null; goal: number;
+  offers: { title: string; url: string; shop: string; price: number; shipping: number | null; image: string | null; foreign: boolean; over_budget: boolean; net: number | null }[];
+  links: Product["links"];
+};
 export type Dash = {
   setup: { prices: boolean; watches: boolean; alerts: boolean };
   budget: Budget; invested: number; spent: number; revenue: number; overheads: number; realised: number; expected: number; locked: number;

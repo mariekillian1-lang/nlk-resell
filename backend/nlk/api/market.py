@@ -2,18 +2,19 @@
 import hashlib
 from datetime import date
 from decimal import Decimal
+from statistics import median
 from typing import Annotated, Literal
 
 from asyncpg import ForeignKeyViolationError
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import approvals, catalog, engine, matching, scoring
+from .. import approvals, catalog, deals, engine, matching, scoring
 from ..budget import available
-from ..connectors.base import Found
+from ..connectors.base import ConnectorError, Found
 from ..connectors.registry import CONNECTORS
 from ..db import pool
-from ..finance import CostParams, buy_max, estimate, resale_for
+from ..finance import CostParams, buy_max, estimate, money, resale_for
 from ..security import audit
 from .deps import Admin, User
 
@@ -85,6 +86,43 @@ async def products(u: User):
                 "max_total": best, "goal": goal, "links": catalog.links(label, int(best) if best else None)}
     return ([one(by_key.get(c.key), c) for c in catalog.PRODUCTS]
             + [one(x, None) for x in rows if x["catalog"] not in catalog.BY_KEY])
+
+
+@r.get("/deals/{key}")
+async def deal(key: str, u: User):
+    """Un produit : les offres d'occasion en stock, le prix de revente, et ce qu'il reste après les frais.
+
+    Prix de revente : ventes conclues relevées par l'utilisateur, sinon estimation à partir des prix demandés par
+    les boutiques, toujours signalée comme telle (`basis`). Rien n'est enregistré."""
+    db = pool()
+    ref = await db.fetchrow("select * from nlk.refs where not archived and (catalog = $1 or 'ref-' || id = $1)", key)
+    c = catalog.BY_KEY.get(ref["catalog"] if ref else key)
+    if not ref and not c:
+        raise HTTPException(404, "Produit introuvable")
+    label, cat, inc, exc = ((ref["label"], ref["category"], ref["include"], ref["exclude"]) if ref
+                            else (c.label, c.category, c.include, c.exclude))
+    try:
+        offers = await deals.offers_for(key, deals.query_for(label, c.group if c else ""), inc, exc)
+    except ConnectorError as e:
+        raise HTTPException(502, str(e)) from e
+    s = await db.fetchrow("select * from nlk.settings")
+    fee = await db.fetchval("select ebay_fee_pct from nlk.categories where slug = $1", cat)
+    p, budget = CostParams.from_settings(s), max(Decimal(0), await available(db))
+    v = scoring.valuate(await db.fetch("select * from nlk.ref_prices where ref_id = $1", ref["id"]) if ref else [],
+                        date.today())
+    resale = low = basis = None
+    if v.sold >= 2 and v.spread <= 0.6:
+        resale, low, basis = v.resale, v.low, "ventes"
+    elif len(offers) >= deals.MIN_SHOPS:
+        prices = [o.price for o in offers]
+        resale, low, basis = money(median(prices)), min(prices), "boutiques"
+    rows = [{"title": o.title, "url": o.url, "shop": o.shop, "price": o.price, "shipping": o.shipping,
+             "image": o.image, "foreign": o.foreign, "over_budget": estimate(Decimal(0), o.price, o.shipping, fee, p).capital > budget,
+             "net": estimate(resale, o.price, o.shipping, fee, p).net if resale else None} for o in offers]
+    best = min(buy_max(resale, low, s["min_profit"], fee, p), budget) if resale else None
+    return {"key": key, "label": label, "resale": resale, "basis": basis,
+            "count": v.sold if basis == "ventes" else len(offers), "offers": rows, "max_total": best,
+            "goal": s["min_profit"], "links": catalog.links(label, int(best) if best else None)}
 
 
 class Sold(BaseModel):
