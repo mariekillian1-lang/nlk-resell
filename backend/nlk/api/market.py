@@ -5,15 +5,15 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from asyncpg import ForeignKeyViolationError
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import approvals, engine, matching, scoring
+from .. import approvals, catalog, engine, matching, scoring
 from ..budget import available
 from ..connectors.base import Found
 from ..connectors.registry import CONNECTORS
 from ..db import pool
-from ..finance import CostParams, estimate, resale_for
+from ..finance import CostParams, buy_max, estimate, resale_for
 from ..security import audit
 from .deps import Admin, User
 
@@ -24,17 +24,91 @@ Cond = Literal["neuf", "occasion", "inconnu"]
 
 
 @r.get("/radar")
-async def radar(u: User, q: str = "", source: str = "", max_price: Decimal | None = None,
-                offset: int = Query(0, ge=0)):
-    """Tout ce que le moteur voit passer. Les données eBay de plus de 6 h ne sont plus affichées (licence)."""
-    return await pool().fetch("""select l.id, l.title, l.url, l.image, l.price, l.shipping, l.currency, l.condition,
+async def radar(u: User, q: str = "", source: str = "", everything: bool = False):
+    """Annonces vues. Par défaut, seulement celles des produits phares ou ajoutés par l'utilisateur.
+
+    Les données eBay de plus de 6 h ne sont plus affichées (licence)."""
+    rows = await pool().fetch("""select l.id, l.title, l.url, l.image, l.price, l.shipping, l.currency, l.condition,
             l.marketplace, l.connector, l.list_price, l.first_seen, l.verified_at, o.id opportunity_id, o.status,
             o.net, o.score, o.confidence
         from nlk.listings l left join nlk.opportunities o on o.listing_id = l.id
         where l.active and ($1 = '' or l.title ilike '%' || $1 || '%') and ($2 = '' or l.connector = $2)
-          and ($3::numeric is null or l.price <= $3)
           and (l.connector <> 'ebay' or l.verified_at > now() - interval '6 hours')
-        order by l.first_seen desc, l.id desc limit 60 offset $4""", q, source, max_price, offset)
+        order by l.first_seen desc, l.id desc limit $3""", q, source, 60 if everything else 3000)
+    known = await _targets()
+    out = []
+    for x in rows:
+        t = matching.best_ref(x["title"], x["condition"], known)
+        if everything or (t and not matching.flags(x["title"])[0]):  # ni hors sélection, ni cassé ou incomplet
+            out.append({**x, "product": t["label"] if t else None, "product_key": t["key"] if t else None})
+    return out[:60]
+
+
+async def _targets() -> list[dict]:
+    """Tout ce qui est visé : objets suivis, puis produits phares pas encore commencés."""
+    refs = await pool().fetch("select id, label, catalog, include, exclude, condition from nlk.refs where not archived")
+    used = {x["catalog"] for x in refs}
+    return [{**x, "key": x["catalog"] or f"ref-{x['id']}"} for x in refs] + [
+        {"key": p.key, "label": p.label, "include": p.include, "exclude": p.exclude, "condition": "tous"}
+        for p in catalog.PRODUCTS if p.key not in used]
+
+
+# --- Produits --------------------------------------------------------------
+
+@r.get("/products")
+async def products(u: User):
+    """Produits phares et objets ajoutés : ventes relevées, prix d'achat maximum, liens de recherche."""
+    db = pool()
+    s = await db.fetchrow("select * from nlk.settings")
+    p, goal, budget = CostParams.from_settings(s), s["min_profit"], max(Decimal(0), await available(db))
+    cats = {c["slug"]: c for c in await db.fetch("select * from nlk.categories")}
+    prices: dict[int, list] = {}
+    for x in await db.fetch("select * from nlk.ref_prices where kind = 'vendu' order by observed_on desc, id desc"):
+        prices.setdefault(x["ref_id"], []).append(x)
+    rows = await db.fetch("select * from nlk.refs where not archived order by label")
+    by_key = {x["catalog"]: x for x in rows if x["catalog"]}
+
+    def one(ref, c: catalog.Product | None) -> dict:
+        label, cat = (ref["label"], ref["category"]) if ref else (c.label, c.category)
+        sold = prices.get(ref["id"], []) if ref else []
+        v = scoring.valuate(sold, date.today())
+        best = None
+        if v.sold >= 2 and v.spread <= 0.6:
+            best = min(buy_max(v.resale, v.low, goal, cats[cat]["ebay_fee_pct"], p), budget)
+        return {"key": c.key if c else f"ref-{ref['id']}", "label": label, "category": cat,
+                "category_label": cats[cat]["label"], "counterfeit_risk": cats[cat]["counterfeit_risk"],
+                "group": c.group if c else "Vos autres objets",
+                "proof": {"millions": c.millions, "by": c.source[0], "url": c.source[1], "at": c.source[2],
+                          "note": c.note} if c else None,
+                "sold": [{"id": x["id"], "price": x["price"], "own": x["item_id"] is not None} for x in sold],
+                "resale": v.resale, "low": v.low, "high": v.high, "mixed": v.sold >= 2 and v.spread > 0.6,
+                "max_total": best, "goal": goal, "links": catalog.links(label, int(best) if best else None)}
+    return ([one(by_key.get(c.key), c) for c in catalog.PRODUCTS]
+            + [one(x, None) for x in rows if x["catalog"] not in catalog.BY_KEY])
+
+
+class Sold(BaseModel):
+    price: OnePrice
+
+
+@r.post("/products/{key}/prices")
+async def product_price(key: str, b: Sold, u: Admin):
+    """Ajoute une vente conclue. Le produit phare devient un objet suivi à la première."""
+    async with pool().acquire() as c, c.transaction():
+        if key.startswith("ref-") and key[4:].isdigit():
+            rid = await c.fetchval("select id from nlk.refs where id = $1 and not archived", int(key[4:]))
+        elif p := catalog.BY_KEY.get(key):
+            await c.execute("""insert into nlk.refs (label, category, include, exclude, catalog) values ($1,$2,$3,$4,$5)
+                on conflict (catalog) where catalog is not null and not archived do nothing""", p.label, p.category,
+                p.include, p.exclude, p.key)
+            rid = await c.fetchval("select id from nlk.refs where catalog = $1 and not archived", key)
+        else:
+            rid = None
+        if not rid:
+            raise HTTPException(404, "Produit introuvable")
+        await _add_prices(c, rid, "vendu", [b.price], "Relevé manuel", date.today(), None)
+    await engine.reanalyse()
+    return {"ok": True}
 
 
 OPP = """select o.*, l.title, l.url, l.image, l.price, l.shipping, l.currency, l.condition, l.condition_label,

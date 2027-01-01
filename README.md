@@ -13,10 +13,10 @@ Trouve des produits à acheter et revendre avec bénéfice, calcule tous les fra
 | [docs/RAPPORT_DE_TEST.md](docs/RAPPORT_DE_TEST.md) | Ce qui est testé, et ce qui ne l'est pas |
 
 ## Bien démarrer
-1. **Vérifier** : entrez le prix d'un objet et quelques ventes *réellement conclues*. Le prix de revente à viser et le verdict
-   s'affichent pendant la saisie. « Garder cet objet » enregistre l'annonce et ses prix.
-2. **Trouver** : achats à valider, annonces vues par les recherches automatiques, prix de revente, historique.
+1. **Produits** : choisissez un produit phare (ventes publiées par Nintendo, Sony ou Take-Two) ou ajoutez le vôtre. Recopiez
+   2 à 5 prix de ventes *réellement conclues* : le prix d'achat maximum s'affiche, avec les recherches déjà remplies.
+2. **Annonces** : annonces de ces produits repérées automatiquement, achats à valider, historique.
 3. **Mes objets** : stock, achats, mise en vente, ventes et argent. Chaque vente enregistrée affine le prix de revente.
-4. **Réglages** : alertes, sources, calculs, état du système.
+4. **Réglages** : alertes, sources, objets suivis, calculs, état du système.
 
 Sans prix de revente saisi, aucune estimation n'est affichée. Aucun achat n'est validé sans votre accord.

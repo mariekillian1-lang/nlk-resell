@@ -1,6 +1,6 @@
 # Rapport de test, 29 décembre 2026
 
-## Résultat : 82 tests automatiques sur 82 réussis
+## Résultat : 86 tests automatiques sur 86 réussis
 Exécutés sur un vrai PostgreSQL 17 (`python -m pytest -q`). Analyse statique (ruff, TypeScript) sans erreur.
 
 | Sujet | Vérifié |
@@ -27,6 +27,10 @@ Réorganisation du 30/12/2026 (5 rubriques) : parcours « Vérifier, garder, acc
 deux fois de suite en largeur téléphone, sans erreur ni débordement. Corrigé : la page « Mettre en vente » plantait quand la
 liste des objets arrivait avant celle des plateformes.
 Mise en ligne : service actif, 15 pages servies en moins de 0,4 s. Corrigé : le navigateur ressortait l'ancien accueil.
+
+Produits phares (01/01/2027) : parcours « produit, prix, annonce, décision » joué en largeur téléphone, 15 pages ouvertes deux
+fois. Corrigés : des prix saisis très vite étaient perdus ; une annonce « HS » paraissait rentable. Les liens de recherche
+Leboncoin et eBay sont vérifiés dans leur forme, pas ouverts : l'application n'accède pas à ces sites.
 
 ## NON testé en conditions réelles
 | Élément | Pourquoi | Niveau de preuve |

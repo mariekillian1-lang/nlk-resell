@@ -97,6 +97,12 @@ def resale_for(goal: Decimal, buy_price: Decimal, ship_in: Decimal | None, fee_p
     return D(lo) / 100
 
 
+def buy_max(resale: Decimal, low: Decimal, goal: Decimal, fee_pct: Decimal, p: CostParams) -> Decimal:
+    """Budget d'achat maximum, livraison comprise : `goal` de bénéfice au prix médian et aucune perte au prix bas."""
+    free = lambda r: estimate(r, D(0), D(0), fee_pct, p).net  # noqa: E731
+    return max(D(0), min(free(resale) - goal, free(low)))
+
+
 def real_net(*, sale_price, sale_shipping, sale_fees, ship_out, packaging, social, paid_price, paid_shipping,
              other) -> Decimal:
     """Bénéfice réel après vente, à partir des montants réellement payés."""

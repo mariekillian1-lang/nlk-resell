@@ -1,5 +1,5 @@
 "use client";
-import { Bell, Boxes, House, LogOut, type LucideIcon, Radar, ScanSearch, Settings } from "lucide-react";
+import { Bell, Boxes, Flame, House, LogOut, type LucideIcon, Radar, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
@@ -11,10 +11,10 @@ import { Field, Form, Note } from "./ui";
 type Section = { label: string; icon: LucideIcon; pages: [string, string][] };
 const NAV: Section[] = [
   { label: "Accueil", icon: House, pages: [["/", "Accueil"]] },
-  { label: "Vérifier", icon: ScanSearch, pages: [["/analyse/", "Vérifier un objet"]] },
-  { label: "Trouver", icon: Radar, pages: [["/validation/", "À valider"], ["/radar/", "Annonces vues"], ["/cotes/", "Prix de revente"], ["/opportunites/", "Historique"]] },
+  { label: "Produits", icon: Flame, pages: [["/analyse/", "Produits phares"]] },
+  { label: "Annonces", icon: Radar, pages: [["/radar/", "Annonces trouvées"], ["/validation/", "À valider"], ["/opportunites/", "Historique"]] },
   { label: "Mes objets", icon: Boxes, pages: [["/stock/", "En stock"], ["/achats/", "Achats"], ["/annonces/", "Mettre en vente"], ["/ventes/", "Ventes"], ["/finances/", "Argent"]] },
-  { label: "Réglages", icon: Settings, pages: [["/notifications/", "Alertes"], ["/plateformes/", "Sources"], ["/parametres/", "Calculs"], ["/administration/", "État du système"]] },
+  { label: "Réglages", icon: Settings, pages: [["/notifications/", "Alertes"], ["/plateformes/", "Sources"], ["/cotes/", "Objets suivis"], ["/parametres/", "Calculs"], ["/administration/", "État du système"]] },
 ];
 const Me = createContext({ email: "", role: "" });
 export const useMe = () => useContext(Me);

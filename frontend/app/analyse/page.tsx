@@ -1,15 +1,21 @@
 "use client";
+import { Plus } from "lucide-react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Cascade } from "@/components/charts";
 import { Decide, Risks } from "@/components/opps";
-import { Confidence, Dialog, Field, Form, Load, Note, Page, Panel, PriceList, Score, Stat, Tag, Thumb } from "@/components/ui";
+import { ProductRow, proof, ready, Search, SoldLink } from "@/components/products";
+import { Confidence, Dialog, Empty, Field, Form, Load, Note, Page, Panel, PriceList, Score, Stat, Tag, Thumb } from "@/components/ui";
 import { api, useData } from "@/lib/api";
 import { ago, day, eur, num, OPP, pct } from "@/lib/format";
-import type { Category, OppFull, Verdict } from "@/lib/types";
+import type { Category, OppFull, Product, Verdict } from "@/lib/types";
 
 export default function AnalysePage() { return <Suspense><Switch /></Suspense>; }
-function Switch() { const id = useSearchParams().get("id"); return id && /^\d+$/.test(id) ? <Detail id={id} /> : <Tools />; }
+function Switch() {
+  const s = useSearchParams(), id = s.get("id"), p = s.get("p");
+  return id && /^\d+$/.test(id) ? <Detail id={id} /> : p && /^[\w-]+$/.test(p) ? <ProductPage key={p} k={p} /> : <Products />;
+}
 
 function Detail({ id }: { id: string }) {
   const { data: o, error, reload } = useData<OppFull>(`/opportunities/${id}`);
@@ -43,12 +49,66 @@ const VERDICT = {
   incoherent: ["Prix trop différents", "text-amber", "Ces ventes ne concernent sans doute pas le même objet. Retirez celles qui ne correspondent pas."],
 } as const;
 
-/** Tout se calcule pendant la saisie. Rien n'est enregistré avant « Garder cet objet ». */
-function Tools() {
-  const router = useRouter(), cats = useData<{ categories: Category[] }>("/settings").data?.categories;
-  const [price, setPrice] = useState(""), [ship, setShip] = useState(""), [cat, setCat] = useState(""), [prices, setPrices] = useState<number[]>([]);
-  const [r, setR] = useState<Verdict | null>(null), [err, setErr] = useState(""), [keep, setKeep] = useState(false);
-  const p = num(price), s = num(ship), body = p && s !== undefined ? JSON.stringify({ price: p, shipping: s, category: cat || "divers", prices }) : null;
+function Products() {
+  const { data, error } = useData<Product[]>("/products"), cats = useData<{ categories: Category[] }>("/settings").data?.categories;
+  const router = useRouter(), [q, setQ] = useState(""), [add, setAdd] = useState(false);
+  const flat = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const shown = data?.filter((p) => flat(p.label + p.group).includes(flat(q.trim()))) ?? [];
+  const groups = [...new Set(shown.map((p) => p.group))];
+  return (
+    <Page title="Produits phares" intro="Choisissez un produit : l'application vous dit combien le payer au maximum pour gagner de l'argent." action={<button className="btn" onClick={() => setAdd(true)}><Plus size={16} />Autre objet</button>}>
+      <input className="field" type="search" placeholder="Chercher un produit, exemple : Mario" aria-label="Chercher un produit" value={q} onChange={(e) => setQ(e.target.value)} />
+      <Load error={error} ready={!!data}>
+        {!shown.length && <Empty title="Produit absent de la liste">Ajoutez-le avec le bouton « Autre objet ».</Empty>}
+        <div className="grid items-start gap-6 lg:grid-cols-2">{groups.map((g) => <Panel key={g} title={g}><ul className="-my-2 divide-y divide-line">{shown.filter((p) => p.group === g).map((p) => <ProductRow key={p.key} p={p} />)}</ul></Panel>)}</div>
+        <p className="text-sm text-mute">Liste établie à partir des ventes mondiales publiées par Nintendo, Sony et Take-Two, téléchargements compris pour les jeux. Un produit très vendu se revend plus facilement, mais le bénéfice dépend toujours du prix d'achat.</p>
+      </Load>
+      <Dialog open={add} onClose={() => setAdd(false)} title="Ajouter un autre objet">{add && <Form label="Continuer" onSubmit={async (f) => { const r = await api<{ id: number }>("/refs", "POST", { label: String(f.get("label")).trim(), category: f.get("category") }); router.push(`/analyse/?p=ref-${r.id}`); }}>
+        <Field label="Nom précis" hint="Marque et modèle"><input className="field" name="label" required minLength={3} maxLength={200} placeholder="Exemple : Sony WH-CH520" /></Field>
+        <Field label="Type d'objet"><select className="field" name="category" defaultValue="divers">{cats?.map((c) => <option key={c.slug} value={c.slug}>{c.label}</option>)}</select></Field></Form>}</Dialog>
+    </Page>
+  );
+}
+
+function ProductPage({ k }: { k: string }) {
+  const { data, error, reload } = useData<Product[]>("/products"), queue = useRef(Promise.resolve()), [err, setErr] = useState("");
+  const p = data?.find((x) => x.key === k);
+  // À la file : des prix saisis très vite sont tous enregistrés, dans l'ordre.
+  const sync = (job: () => Promise<unknown>) => { queue.current = queue.current.then(async () => { try { setErr(""); await job(); } catch (e) { setErr((e as Error).message); } await reload(); }); };
+  const open = p?.sold.filter((x) => !x.own) ?? [];
+  return (
+    <Page title={p?.label ?? "Produit"} intro={p?.proof ? <>{proof(p)} dans le monde. <a className="underline" href={p.proof.url} target="_blank" rel="noreferrer">Source : {p.proof.by}</a>, {p.proof.at}. {p.proof.note}</> : undefined} action={<Link href="/analyse/" className="btn">Tous les produits</Link>}>
+      <Load error={error} ready={!!data}>{!p ? <Empty title="Produit introuvable">Revenez à la liste des produits.</Empty> : <>
+        {p.counterfeit_risk && <Note tone="warn">Ce type d'objet est souvent copié. Demandez une preuve d'achat.</Note>}
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <Panel title="1. À combien se vend-il ?"><div className="space-y-4">
+            <p className="text-sm text-mute">Ouvrez eBay : les ventes déjà conclues s'affichent. Recopiez ici 3 à 5 prix d'objets en bon état, sans les frais de port.</p>
+            <SoldLink p={p} />
+            <PriceList value={open.map((x) => x.price)} label="Prix vendu (€)" onChange={(v) => sync(async () => {
+              if (v.length > open.length) await api(`/products/${k}/prices`, "POST", { price: v[v.length - 1] });
+              else { const at = open.findIndex((x, i) => x.price !== v[i]); await api(`/ref-prices/${open[at].id}`, "DELETE"); }
+            })} />
+            {err && <Note tone="bad">{err}</Note>}
+          </div></Panel>
+          <Panel title="2. Combien le payer ?"><div aria-live="polite" className="space-y-4">
+            {ready(p) ? <><div><p className="text-5xl font-semibold tracking-tight text-gain">{eur(p.max_total)}</p><p className="mt-1">au maximum, livraison comprise</p></div>
+              <p className="text-sm text-mute">Revendu autour de {eur(p.resale)}, il vous resterait au moins {eur(p.goal)} après tous les frais{p.sold.length < 4 && `. Estimation sur ${p.sold.length} ventes : ajoutez-en jusqu'à 4 pour plus de sûreté`}.</p>
+              <Search p={p} /></>
+              : p.mixed ? <Note tone="warn">Ces prix sont trop différents pour être le même objet. Retirez ceux qui ne correspondent pas.</Note>
+              : p.max_total != null ? <Note tone="bad">Pas rentable : vendu {eur(p.resale)}, les frais ne laissent pas {eur(p.goal)} de bénéfice. Choisissez un autre produit.</Note>
+              : <p className="py-4 text-mute">{p.sold.length ? "Encore un prix et vous aurez la réponse." : "La réponse s'affiche dès que deux prix sont saisis."}</p>}
+          </div></Panel>
+        </div>
+        {p.sold.length >= 2 && !p.mixed && p.max_total != null && <Found p={p} />}
+      </>}</Load>
+    </Page>
+  );
+}
+
+/** Une annonce précise a été repérée : verdict détaillé, puis enregistrement pour décision. */
+function Found({ p }: { p: Product }) {
+  const router = useRouter(), [price, setPrice] = useState(""), [ship, setShip] = useState(""), [r, setR] = useState<Verdict | null>(null), [err, setErr] = useState("");
+  const n = num(price), s = num(ship), body = n && s !== undefined ? JSON.stringify({ price: n, shipping: s, category: p.category, prices: p.sold.map((x) => x.price) }) : null;
   useEffect(() => {
     if (!body) { setR(null); setErr(""); return; }
     let live = true;
@@ -57,35 +117,19 @@ function Tools() {
   }, [body]);
   const v = r && r.verdict !== "inconnu" ? VERDICT[r.verdict] : null;
   return (
-    <Page title="Vérifier un objet" intro="Un objet vous intéresse ? Entrez son prix : vous saurez tout de suite à combien il faut le revendre.">
-      <div className="grid items-start gap-6 lg:grid-cols-2">
-        <Panel><div className="space-y-5">
-          <div className="grid grid-cols-2 gap-4"><Field label="Prix d'achat (€)"><input className="field" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Exemple : 25" /></Field><Field label="Livraison (€)" hint="0 si remise en main propre"><input className="field" inputMode="decimal" value={ship} onChange={(e) => setShip(e.target.value)} placeholder="Inconnue" /></Field></div>
-          {(p === undefined || s === undefined) && <Note tone="bad">Montant invalide. Exemple : 12,50</Note>}
-          <Field label="Type d'objet"><select className="field" value={cat || "divers"} onChange={(e) => setCat(e.target.value)}>{(cats ?? [{ slug: "divers", label: "Équipements divers" }]).map((c) => <option key={c.slug} value={c.slug}>{c.label}</option>)}</select></Field>
-          <PriceList value={prices} onChange={setPrices} label="À combien s'est-il déjà vendu ? (€)" hint="Uniquement des ventes conclues, par exemple avec le filtre « Objets vendus » d'eBay. Deux au minimum, quatre c'est mieux." />
-        </div></Panel>
-        <Panel><div aria-live="polite">
-          {err && <Note tone="bad">{err}</Note>}
-          {!r && !err && <p className="py-8 text-center text-sm text-mute">Le résultat s'affiche ici dès que vous entrez un prix d'achat.</p>}
-          {r && <div className="space-y-5">
-            {v ? <div><p className={`text-3xl font-semibold tracking-tight ${v[1]}`}>{v[0]}</p><p className="mt-1 text-sm">{r.verdict === "prudence" && r.over_budget ? "Rentable, mais au-dessus de votre budget disponible." : v[2]}</p></div>
-              : <div><p className="text-sm text-mute">Achetez seulement s'il se revend au moins</p><p className="text-4xl font-semibold tracking-tight">{eur(r.goal_price)}</p><p className="mt-1 text-sm text-mute">pour gagner {eur(r.goal)} après tous les frais</p></div>}
-            {r.est && r.verdict !== "incoherent" && <dl className="grid grid-cols-2 gap-4"><Stat label="Bénéfice net estimé" value={eur(r.est.net)} tone={r.est.net > 0 ? "gain" : "loss"} sub={`si vendu ${eur(r.est.resale)}`} /><Stat label="Si vente au prix bas" value={eur(r.net_low)} tone={(r.net_low ?? 0) < 0 ? "loss" : undefined} /></dl>}
-            <dl className="grid grid-cols-2 gap-4 border-t border-line pt-4">{v && <Stat label="Prix de revente à viser" value={eur(r.goal_price)} sub={`pour gagner ${eur(r.goal)}`} />}<Stat label="Sans perte à partir de" value={eur(r.break_even)} /><Stat label="Coût total d'achat" value={eur(r.capital)} sub={s == null ? "livraison supposée" : undefined} tone={r.over_budget ? "loss" : undefined} />{!v && <Stat label="Budget disponible" value={eur(Math.max(0, r.available))} />}</dl>
-            {r.sold >= 2 && r.sold < 4 && <p className="text-sm text-mute">Estimation fondée sur {r.sold} ventes seulement : ajoutez-en jusqu'à 4 pour plus de sûreté.</p>}
-            {r.over_budget && <Note tone="warn">Cet achat dépasse votre budget disponible ({eur(Math.max(0, r.available))}).</Note>}
-            {r.est && <details><summary className="cursor-pointer text-sm font-medium">Voir tous les frais</summary><div className="mt-3"><Cascade est={r.est} detail /></div></details>}
-            {r.sold >= 2 && <button className="btn btn-main w-full" onClick={() => setKeep(true)}>Garder cet objet</button>}
-          </div>}</div></Panel>
+    <Panel title="3. Vous avez trouvé une annonce ?"><div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-4"><Field label="Prix demandé (€)"><input className="field" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Exemple : 20" /></Field><Field label="Livraison (€)" hint="0 si remise en main propre"><input className="field" inputMode="decimal" value={ship} onChange={(e) => setShip(e.target.value)} placeholder="Inconnue" /></Field></div>
+        {(n === undefined || s === undefined) && <Note tone="bad">Montant invalide. Exemple : 12,50</Note>}{err && <Note tone="bad">{err}</Note>}
+        {v && r && <div><p className={`text-3xl font-semibold tracking-tight ${v[1]}`}>{v[0]}</p><p className="mt-1 text-sm">{r.over_budget ? "Au-dessus de votre budget disponible." : v[2]}</p></div>}
+        {r && (r.verdict === "oui" || r.verdict === "prudence") && !r.over_budget && <Form label="Garder cette annonce" onSubmit={async (f) => {
+          const o = await api<{ opportunity_id: number | null }>("/listings", "POST", { title: p.label, url: String(f.get("url")).trim(), marketplace: f.get("marketplace"), condition: f.get("condition"), price: n, shipping: s });
+          router.push(o.opportunity_id ? `/analyse/?id=${o.opportunity_id}` : "/radar/"); }}>
+          <Field label="Lien de l'annonce"><input className="field" name="url" type="url" required placeholder="https://" /></Field>
+          <div className="grid grid-cols-2 gap-4"><Field label="Vu sur"><select className="field" name="marketplace"><option>Leboncoin</option><option>eBay</option><option>Brocante</option><option>Autre</option></select></Field><Field label="État"><select className="field" name="condition"><option value="occasion">Occasion</option><option value="neuf">Neuf</option></select></Field></div>
+          <p className="text-sm text-mute">Rien n'est acheté : vous décidez ensuite.</p></Form>}
       </div>
-      <Dialog open={keep} onClose={() => setKeep(false)} title="Garder cet objet">{keep && <Form label="Enregistrer" onSubmit={async (f) => {
-        const o = await api<{ opportunity_id: number | null }>("/check/keep", "POST", { title: String(f.get("title")).trim(), url: String(f.get("url")).trim(), marketplace: f.get("marketplace"), condition: f.get("condition"), price: p, shipping: s, category: cat || "divers", prices });
-        router.push(o.opportunity_id ? `/analyse/?id=${o.opportunity_id}` : "/cotes/"); }}>
-        <Field label="Nom précis de l'objet" hint="Marque et modèle. Les prochaines annonces du même objet seront reconnues grâce à ce nom."><input className="field" name="title" required minLength={3} maxLength={200} placeholder="Exemple : Sony WH-CH520" /></Field>
-        <Field label="Lien de l'annonce"><input className="field" name="url" type="url" required placeholder="https://" /></Field>
-        <div className="grid grid-cols-2 gap-4"><Field label="Vu sur"><input className="field" name="marketplace" defaultValue="Leboncoin" required minLength={2} /></Field><Field label="État"><select className="field" name="condition"><option value="occasion">Occasion</option><option value="neuf">Neuf</option><option value="inconnu">Inconnu</option></select></Field></div>
-        <p className="text-sm text-mute">Rien n'est acheté : l'objet est enregistré avec son analyse, et vous décidez ensuite.</p></Form>}</Dialog>
-    </Page>
+      {r?.est ? <div><p className="mb-3 text-sm font-medium">Si vous le revendez {eur(r.est.resale)}</p><Cascade est={r.est} detail /></div> : <p className="text-sm text-mute">Entrez son prix : le détail de ce que vous gagnez s'affiche ici, frais par frais.</p>}
+    </div></Panel>
   );
 }

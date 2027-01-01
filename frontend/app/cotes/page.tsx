@@ -11,7 +11,7 @@ export default function Cotes() {
   const cats = useData<{ categories: Category[] }>("/settings").data?.categories ?? [];
   const [edit, setEdit] = useState<Ref | "new" | null>(null), [price, setPrice] = useState<Ref | null>(null);
   return (
-    <Page title="Prix de revente" intro="Les objets que vous visez et à combien ils se vendent vraiment. C'est ce qui permet de repérer les bonnes affaires." action={<button className="btn btn-main" onClick={() => setEdit("new")}><Plus size={16} />Ajouter un objet</button>}>
+    <Page title="Objets suivis" intro="Réglages fins : mots-clés de reconnaissance et prix de chaque objet. Pour un usage courant, passez par Produits." action={<button className="btn btn-main" onClick={() => setEdit("new")}><Plus size={16} />Ajouter un objet</button>}>
       <Load error={error} ready={!!data}>{data?.length ? data.map((r) => { const v = r.valuation; return (
         <Panel key={r.id} title={r.label} aside={<div className="flex gap-2"><button className="btn" onClick={() => setPrice(r)}>Ajouter des prix</button><button className="btn" aria-label={`Modifier ${r.label}`} onClick={() => setEdit(r)}><Pencil size={15} /></button></div>}>
           <p className="-mt-2 mb-4 flex flex-wrap gap-1.5 text-sm"><Tag>{cats.find((c) => c.slug === r.category)?.label ?? r.category}</Tag>{r.include.map((k) => <Tag key={k} tone="gain">{k.replaceAll("|", " ou ")}</Tag>)}{r.exclude.map((k) => <Tag key={k} tone="loss">sauf {k}</Tag>)}</p>

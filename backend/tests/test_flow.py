@@ -71,7 +71,7 @@ async def test_full_cycle(api, fake, clean):
     assert [o["title"] for o in opps] == ["Casque Gaming X200"]
     o = opps[0]
     assert o["cost"] == 19 and o["net"] > 20
-    assert len((await api.get("/api/radar")).json()) == 3  # rien n'est caché dans le radar
+    assert len((await api.get("/api/radar?everything=true")).json()) == 3  # rien n'est caché dans le radar
 
     r = await api.post(f"/api/opportunities/{o['id']}/accept", json={"seen_cost": 19})
     assert r.status_code == 200, r.text
@@ -301,7 +301,7 @@ async def test_secrets_encrypted_and_write_only(api, clean):
 
 async def test_injection_and_validation(api, fake):
     for q in ("' or 1=1 --", "%'; drop table nlk.users; --"):
-        assert (await api.get("/api/radar", params={"q": q})).json() == []
+        assert (await api.get("/api/radar", params={"q": q, "everything": True})).json() == []
     r = await api.post("/api/listings", json={"title": "abc", "url": "javascript:alert(1)", "price": 1, "marketplace": "xx"})
     assert r.status_code == 422
     assert (await api.post("/api/refs", json={"label": "ab", "category": "nope", "include": ["xx"]})).status_code == 422
@@ -453,3 +453,58 @@ async def test_pages_are_revalidated_and_api_never_stored(api):
     for path in ("/api/auth/me", "/api/auth/state"):  # premières routes appelées par l'ancienne interface
         assert (await api.get(path)).headers["clear-site-data"] == '"cache"'
         assert "clear-site-data" not in (await api.get(path, headers={"X-NLK-UI": "2"})).headers
+
+
+def test_catalog_recognises_its_own_products_only():
+    from nlk import catalog, matching
+    refs = [{"label": p.label, "include": p.include, "exclude": p.exclude, "condition": "tous"} for p in catalog.PRODUCTS]
+    assert len(catalog.BY_KEY) == len(catalog.PRODUCTS)
+    for p in catalog.PRODUCTS:
+        assert matching.best_ref(p.label, "occasion", refs)["label"] == p.label
+    for title in ("Mario Kart 8 Deluxe Switch 2 Edition", "Volant Mario Kart 8 Deluxe", "Coque console Nintendo Switch",
+                  "Console Nintendo Switch OLED", "Console Nintendo Switch 2", "Super Mario Party Jamboree", "Aspirateur robot",
+                  "Pokémon Épée et Bouclier", "Chargeur console PS4"):
+        assert matching.best_ref(title, "occasion", refs) is None, title
+
+
+async def test_product_from_first_price_to_verdict(api):
+    get = lambda: api.get("/api/products")
+    mk = lambda r: next(x for x in r.json() if x["key"] == "mk8")
+    p = mk(await get())
+    assert p["max_total"] is None and p["sold"] == [] and p["proof"]["millions"] == 72 and "LH_Sold=1" in p["links"]["sold"]
+    for x in (40, 42, 44):
+        assert (await api.post("/api/products/mk8/prices", json={"price": x})).status_code == 200
+    p = mk(await get())
+    assert len(p["sold"]) == 3 and p["resale"] == 42 and p["max_total"] > 0
+    assert f"price=min-{int(p['max_total'])}" in p["links"]["leboncoin"]
+
+    async def net(total, resale=42):
+        return (await api.post("/api/calculate", json={"resale": resale, "price": round(total, 2), "shipping": 0, "category": p["category"]})).json()["net"]
+    assert await net(p["max_total"]) >= 10 > await net(p["max_total"] + 0.01)  # un centime de plus ne suffit plus
+    o = (await api.post("/api/listings", json={"title": p["label"], "url": "https://ex.com/mk", "price": 12, "shipping": 0,
+                                               "condition": "occasion", "marketplace": "Leboncoin"})).json()
+    assert (await api.get(f"/api/opportunities/{o['opportunity_id']}")).json()["status"] == "en_attente"
+    assert (await api.delete(f"/api/ref-prices/{p['sold'][0]['id']}")).status_code == 200
+    assert len(mk(await get())["sold"]) == 2
+    assert (await api.post("/api/products/zzz/prices", json={"price": 5})).status_code == 404
+    assert (await api.post("/api/products/ref-999/prices", json={"price": 5})).status_code == 404
+
+
+async def test_max_price_never_above_budget_and_mixed_prices_refused(api):
+    async def product(key):
+        return next(x for x in (await api.get("/api/products")).json() if x["key"] == key)
+    for x in (400, 410):
+        await api.post("/api/products/ps4/prices", json={"price": x})
+    assert (await product("ps4"))["max_total"] == (await api.get("/api/ledger")).json()["budget"]["available"]
+    for x in (5, 5, 200):
+        await api.post("/api/products/ps2/prices", json={"price": x})
+    p = await product("ps2")
+    assert p["mixed"] and p["max_total"] is None
+
+
+async def test_radar_shows_only_targets_by_default(api):
+    for i, t in enumerate(("Zelda Tears of the Kingdom", "Brosse à dents électrique", "Mario Kart 8 Deluxe HS")):
+        await api.post("/api/listings", json={"title": t, "url": f"https://ex.com/r{i}", "price": 9, "marketplace": "Essai"})
+    r = (await api.get("/api/radar")).json()
+    assert [(x["title"], x["product_key"]) for x in r] == [("Zelda Tears of the Kingdom", "totk")]
+    assert len((await api.get("/api/radar?everything=true")).json()) == 3

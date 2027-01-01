@@ -7,27 +7,28 @@ import { api, ApiError, useData } from "@/lib/api";
 import { ago, eur, num, SRC } from "@/lib/format";
 import type { Watch } from "@/lib/types";
 
-type Row = { id: number; title: string; url: string; image: string | null; price: number; shipping: number | null; condition: string; marketplace: string; first_seen: string; opportunity_id: number | null; net: number | null };
+type Row = { id: number; title: string; url: string; image: string | null; price: number; shipping: number | null; condition: string; marketplace: string; first_seen: string; opportunity_id: number | null; net: number | null; product: string | null; product_key: string | null };
 
 export default function RadarPage() {
   const w = useData<Watch[]>("/watches", 30000);
-  const [q, setQ] = useState(""), [src, setSrc] = useState(""), [edit, setEdit] = useState<Watch | "new" | null>(null), dq = useDeferredValue(q);
-  const r = useData<Row[]>(`/radar?q=${encodeURIComponent(dq)}&source=${src}`, 30000), act = useAction();
+  const [q, setQ] = useState(""), [src, setSrc] = useState(""), [all, setAll] = useState(false), [edit, setEdit] = useState<Watch | "new" | null>(null), dq = useDeferredValue(q);
+  const r = useData<Row[]>(`/radar?q=${encodeURIComponent(dq)}&source=${src}&everything=${all}`, 30000), act = useAction();
   const run = (x: Watch) => act.run(async () => { const o = await api<{ error: string | null }>(`/watches/${x.id}/run`, "POST"); await Promise.all([w.reload(), r.reload()]); if (o.error) throw new Error(o.error); });
   return (
-    <Page title="Annonces vues" intro="Vos recherches automatiques et tout ce qu'elles ont trouvé." action={<button className="btn btn-main" onClick={() => setEdit("new")}><Plus size={16} />Nouvelle recherche</button>}>
+    <Page title="Annonces trouvées" intro="Les annonces de produits phares repérées automatiquement." action={<button className="btn" onClick={() => setEdit("new")}><Plus size={16} />Nouvelle recherche</button>}>
       {act.error && <Note tone="bad">{act.error}</Note>}
+      <Panel title="À regarder" aside={<div className="flex gap-2"><input className="field w-36" type="search" placeholder="Rechercher" aria-label="Rechercher une annonce" value={q} onChange={(e) => setQ(e.target.value)} /><select className="field w-36" aria-label="Source" value={src} onChange={(e) => setSrc(e.target.value)}><option value="">Toutes</option>{Object.entries(SRC).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>}>
+        <Load error={r.error} ready={!!r.data}>{r.data?.length ? <ul className="divide-y divide-line">{r.data.map((l) => (
+          <li key={l.id} className="flex items-center gap-4 py-3"><Thumb src={l.image} className="size-14" /><div className="min-w-0 flex-1"><a href={l.url} target="_blank" rel="noreferrer" className="line-clamp-2 font-medium hover:text-amber">{l.title} <ExternalLink size={13} className="inline text-mute" /></a><p className="text-sm text-mute">{l.product && `${l.product}, `}{l.marketplace}, vu {ago(l.first_seen)}</p></div>
+            <div className="shrink-0 text-right text-sm"><p className="font-semibold">{eur(l.price)}</p>{l.opportunity_id ? <Link className="underline" href={`/analyse/?id=${l.opportunity_id}`}>{l.net == null ? "Analyse" : `${eur(l.net)} nets`}</Link> : l.product_key ? <Link className="underline" href={`/analyse/?p=${l.product_key}`}>Calculer</Link> : <span className="text-mute">Hors sélection</span>}</div></li>))}</ul>
+          : all ? <p className="text-sm text-mute">Aucune annonce pour le moment.</p> : <div className="space-y-3 text-sm"><p>Aucun produit phare en promotion pour l'instant.</p><p className="text-mute">L'application ne peut pas lire Leboncoin toute seule, et eBay demande un accès que vous n'avez pas encore. Le plus efficace aujourd'hui : choisissez un produit, puis ouvrez la recherche déjà remplie.</p><Link href="/analyse/" className="btn btn-main">Choisir un produit</Link></div>}</Load>
+        <label className="mt-4 flex items-center gap-2 border-t border-line pt-4 text-sm text-mute"><input type="checkbox" className="size-4 accent-amber" checked={all} onChange={(e) => setAll(e.target.checked)} />Afficher aussi les annonces hors sélection</label></Panel>
       <Panel title="Recherches automatiques"><Load error={w.error} ready={!!w.data}>{w.data?.length ? <ul className="divide-y divide-line">{w.data.map((x) => (
         <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3"><div className="min-w-0 flex-1 basis-60"><p className="font-medium">{x.label} {!x.enabled && <Tag>En pause</Tag>}</p>
           <p className="text-sm text-mute">{SRC[x.connector]}{x.params.shop && ` ${x.params.shop}`}{x.query && `, « ${x.query} »`}, toutes les {Math.round(Math.max(x.interval_s, x.min_interval_s) / 60)} min</p>
           {x.last_status === "erreur" ? <p className="text-sm text-loss">{x.last_error}</p> : <p className="text-sm text-mute">{x.last_run ? `Dernière recherche ${ago(x.last_run)} : ${x.found ?? 0} annonces, ${x.fresh ?? 0} nouvelles` : "Pas encore exécutée"}</p>}</div>
           <button className="btn" disabled={act.busy} onClick={() => run(x)}><Play size={15} />Lancer</button><button className="btn" aria-label={`Modifier ${x.label}`} onClick={() => setEdit(x)}><Pencil size={15} /></button></li>))}</ul>
         : <Empty title="Aucune recherche">Commencez par le flux Dealabs ou une boutique Shopify : ces sources fonctionnent sans clé.</Empty>}</Load></Panel>
-      <Panel title="Résultats" aside={<div className="flex gap-2"><input className="field w-36" type="search" placeholder="Rechercher" aria-label="Rechercher une annonce" value={q} onChange={(e) => setQ(e.target.value)} /><select className="field w-36" aria-label="Source" value={src} onChange={(e) => setSrc(e.target.value)}><option value="">Toutes</option>{Object.entries(SRC).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>}>
-        <Load error={r.error} ready={!!r.data}>{r.data?.length ? <ul className="divide-y divide-line">{r.data.map((l) => (
-          <li key={l.id} className="flex items-center gap-4 py-3"><Thumb src={l.image} className="size-14" /><div className="min-w-0 flex-1"><a href={l.url} target="_blank" rel="noreferrer" className="line-clamp-2 font-medium hover:text-amber">{l.title} <ExternalLink size={13} className="inline text-mute" /></a><p className="text-sm text-mute">{l.marketplace}, vu {ago(l.first_seen)}</p></div>
-            <div className="shrink-0 text-right text-sm"><p className="font-semibold">{eur(l.price)}</p>{l.opportunity_id ? <Link className="underline" href={`/analyse/?id=${l.opportunity_id}`}>{l.net == null ? "Analyse" : `${eur(l.net)} nets`}</Link> : <span className="text-mute">Prix de revente inconnu</span>}</div></li>))}</ul>
-          : <p className="text-sm text-mute">Aucune annonce pour le moment.</p>}</Load></Panel>
       <Dialog open={!!edit} onClose={() => setEdit(null)} title={edit === "new" ? "Nouvelle recherche" : "Modifier la recherche"}>{edit && <WatchForm w={edit === "new" ? null : edit} done={() => { setEdit(null); w.reload(); }} />}</Dialog>
     </Page>
   );

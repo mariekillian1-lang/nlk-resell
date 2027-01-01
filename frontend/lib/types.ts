@@ -39,6 +39,12 @@ export type Verdict = {
   break_even: number | null; goal_price: number | null; goal: number; capital: number; available: number; over_budget: boolean; sold: number;
   verdict: "inconnu" | "incoherent" | "non" | "prudence" | "oui"; est: Est | null; net_low: number | null;
 };
+export type Product = {
+  key: string; label: string; category: string; category_label: string; counterfeit_risk: boolean; group: string;
+  proof: { millions: number; by: string; url: string; at: string; note: string } | null;
+  sold: { id: number; price: number; own: boolean }[]; resale: number | null; low: number | null; high: number | null; mixed: boolean;
+  max_total: number | null; goal: number; links: { sold: string; leboncoin: string; ebay: string };
+};
 export type Dash = {
   setup: { prices: boolean; watches: boolean; alerts: boolean };
   budget: Budget; invested: number; spent: number; revenue: number; overheads: number; realised: number; expected: number; locked: number;
