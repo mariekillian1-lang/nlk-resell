@@ -5,6 +5,7 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from .. import notify, worker
@@ -230,7 +231,8 @@ async def tick(req: Request):
 
 @r.get("/ucp-agent.json")
 async def ucp_profile():
-    return PROFILE
+    # Shopify refuse une fiche qui n'autorise pas sa mise en cache.
+    return JSONResponse(PROFILE, headers={"Cache-Control": "public, max-age=3600"})
 
 
 # --- Obligation eBay : effacement des données d'un compte supprimé -----------

@@ -583,3 +583,8 @@ async def test_deals_need_an_account(clean):
     from .conftest import client
     async with client() as c:
         assert (await c.get("/api/deals/saphir")).status_code == 401
+
+
+async def test_agent_profile_is_cacheable_and_declares_the_global_catalog(api):
+    r = await api.get("/ucp-agent.json")
+    assert r.headers["cache-control"] == "public, max-age=3600" and "dev.shopify.catalog.global" in r.json()["ucp"]["capabilities"]

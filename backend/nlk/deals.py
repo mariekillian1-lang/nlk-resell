@@ -6,6 +6,7 @@ jamais en base, liens transmis tels quels.
 """
 import asyncio
 import json
+import logging
 import re
 import time
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ FOREIGN = ["gioco", "usato", "versione", "gebraucht", "mit ovp", "fur die", "usa
 
 ABROAD = re.compile(r"\((DE|GB|UK|US|USA|IT|ES|NL|NTSC)\)")
 
+log = logging.getLogger("nlk.deals")
 _cache: dict[str, tuple[float, list]] = {}
 _lock = asyncio.Lock()
 _last = 0.0
@@ -113,6 +115,7 @@ async def _fetch(query: str) -> list[dict]:
                     raise KeyError
                 return (res.get("structuredContent") or json.loads(res["content"][0]["text"]))["products"]
             except (KeyError, IndexError, TypeError, ValueError) as e:
+                log.warning("catalogue mondial : HTTP %s, %s", r.status_code, str(err)[:300])
                 raise ConnectorError("Réponse inattendue du catalogue des boutiques.") from e
     raise ConnectorError("Trop de recherches à la suite. Réessayez dans une minute.")
 

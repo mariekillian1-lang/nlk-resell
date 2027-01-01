@@ -11,14 +11,19 @@ from .base import Check, Connector, ConnectorError, Found, public_host
 VERSION = "2026-08-25"
 EXAMPLE = f"https://shopify.dev/ucp/agent-profiles/examples/{VERSION}/valid-with-capabilities.json"
 _DOC, _SCHEMA = "https://shopify.dev/docs/agents/catalog/", f"https://shopify.dev/ucp/schemas/{VERSION}/"
+_UCP = f"https://ucp.dev/{VERSION}/"
 _BASE = ["dev.ucp.shopping.catalog.lookup", "dev.ucp.shopping.catalog.search"]
-PROFILE = {"ucp": {"version": VERSION, "capabilities": {
+PROFILE = {"ucp": {"version": VERSION, "payment_handlers": {}, "services": {"dev.ucp.shopping": [{
+    "version": VERSION, "spec": _UCP + "specification/overview", "transport": "mcp",
+    "schema": _UCP + "services/shopping/mcp.openrpc.json"}]}, "capabilities": {
     "dev.shopify.catalog": [{"version": VERSION, "spec": _DOC + "storefront-catalog",
                              "schema": _SCHEMA + "shopify_catalog.json", "extends": _BASE}],
     "dev.shopify.catalog.global": [{"version": VERSION, "spec": _DOC + "global-catalog",
                                     "schema": _SCHEMA + "shopify_catalog_global.json", "extends": _BASE}],
-    "dev.ucp.shopping.catalog.search": [{"version": VERSION}],
-    "dev.ucp.shopping.catalog.lookup": [{"version": VERSION}]}}}
+    "dev.ucp.shopping.catalog.search": [{"version": VERSION, "spec": _UCP + "specification/catalog/search",
+                                         "schema": _UCP + "schemas/shopping/catalog_search.json"}],
+    "dev.ucp.shopping.catalog.lookup": [{"version": VERSION, "spec": _UCP + "specification/catalog/lookup",
+                                         "schema": _UCP + "schemas/shopping/catalog_lookup.json"}]}}}
 
 
 def profile_url() -> str:
